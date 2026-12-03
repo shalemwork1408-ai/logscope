@@ -13,8 +13,9 @@ import {
 } from "./analyze.js";
 import { isAutomated } from "./bots.js";
 import { renderText } from "./format.js";
+import { renderMarkdown } from "./markdown.js";
 import { templatePath } from "./paths.js";
-import { Analyzer, parseInterval } from "./stats.js";
+import { Analyzer, parseInterval, type Summary } from "./stats.js";
 
 export const USAGE = `Usage: logscope [options] [file ...]
 
@@ -35,7 +36,8 @@ Options:
   -g, --group-ids       group paths by route: /orders/42 -> /orders/:id
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
-      --json              print the summary as JSON
+  -f, --format <fmt>      output format: text (default), json or markdown
+      --json              same as --format json
   -h, --help              show this help
   -v, --version           show the version
 `;
@@ -63,6 +65,24 @@ function isoDate(name: string, raw: string | undefined): Date | undefined {
   return d;
 }
 
+const RENDERERS = {
+  text: renderText,
+  json: (s: Summary) => JSON.stringify(s, null, 2) + "\n",
+  markdown: renderMarkdown,
+} as const;
+
+type Format = keyof typeof RENDERERS;
+
+function outputFormat(raw: string | undefined, json: boolean | undefined): Format {
+  if (raw === undefined) return json ? "json" : "text";
+  const name = raw.toLowerCase() === "md" ? "markdown" : raw.toLowerCase();
+  if (!(name in RENDERERS)) {
+    throw new UsageError(`--format must be text, json or markdown, got "${raw}"`);
+  }
+  if (json && name !== "json") throw new UsageError(`--json conflicts with --format ${raw}`);
+  return name as Format;
+}
+
 function version(): string {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   return pkg.version;
@@ -85,6 +105,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         "exclude-bots": { type: "boolean", short: "B" },
         "group-ids": { type: "boolean", short: "g" },
         interval: { type: "string", short: "i" },
+        format: { type: "string", short: "f" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
@@ -109,7 +130,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
   let minRequests: number;
   let intervalMinutes: number | undefined;
   let filter: EntryFilter | undefined;
+  let format: Format;
   try {
+    format = outputFormat(values.format, values.json);
     top = positiveInt("top", values.top, 10);
     minRequests = positiveInt("min-requests", values["min-requests"], 1);
     if (values.interval !== undefined) {
@@ -165,6 +188,6 @@ export async function run(argv: string[], io: Io): Promise<number> {
   }
 
   const summary = analyzer.summary({ top, minRequests, intervalMinutes });
-  io.stdout(values.json ? JSON.stringify(summary, null, 2) + "\n" : renderText(summary));
+  io.stdout(RENDERERS[format](summary));
   return 0;
 }

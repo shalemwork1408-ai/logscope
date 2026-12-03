@@ -1,0 +1,106 @@
+import { formatBytes, formatInterval, formatMs, int, pct, truncate } from "./format.js";
+import type { Ranked, Summary } from "./stats.js";
+
+/**
+ * Wraps a value in a code span so characters such as `*` and `_` in paths are
+ * not treated as Markdown. Pipes are escaped so they do not split GFM table
+ * cells; values containing backticks use a double-backtick span.
+ */
+export function code(text: string): string {
+  const escaped = text.replace(/\|/g, "\\|");
+  return text.includes("`") ? `\`\` ${escaped} \`\`` : `\`${escaped}\``;
+}
+
+function mdTable(header: string[], align: ("l" | "r")[], rows: string[][]): string[] {
+  return [
+    `| ${header.join(" | ")} |`,
+    `|${align.map((a) => (a === "r" ? " ---: " : " --- ")).join("|")}|`,
+    ...rows.map((r) => `| ${r.join(" | ")} |`),
+  ];
+}
+
+function rankedSection(title: string, label: string, rows: Ranked[], total: number, max = 120): string[] {
+  if (rows.length === 0) return [];
+  return [
+    "",
+    `## ${title}`,
+    "",
+    ...mdTable(
+      ["Count", "Share", label],
+      ["r", "r", "l"],
+      rows.map((r) => [int(r.count), pct(r.count, total), code(truncate(r.key, max))]),
+    ),
+  ];
+}
+
+/** Renders a summary as GitHub-flavoured Markdown, for issues, PRs and wikis. */
+export function renderMarkdown(s: Summary): string {
+  const out: string[] = ["# Access log report", ""];
+  const skipped = s.malformed > 0 ? ` (${int(s.malformed)} malformed line${s.malformed === 1 ? "" : "s"} skipped)` : "";
+
+  if (s.parsed === 0) {
+    out.push(`No requests matched${skipped}.`);
+    return out.join("\n") + "\n";
+  }
+
+  out.push(`- **Requests:** ${int(s.parsed)}${skipped}`);
+  out.push(`- **Time range:** ${s.firstSeen} to ${s.lastSeen}`);
+  out.push(`- **Transferred:** ${formatBytes(s.totalBytes)}`);
+  out.push(`- **Automated clients:** ${int(s.automated)} (${pct(s.automated, s.parsed)})`);
+  if (s.latency) {
+    const l = s.latency;
+    out.push(
+      `- **Latency:** p50 ${formatMs(l.p50)} · p95 ${formatMs(l.p95)} · p99 ${formatMs(l.p99)} · ` +
+        `max ${formatMs(l.max)} (${int(l.count)} timed)`,
+    );
+  }
+
+  out.push("", "## Status classes", "");
+  out.push(
+    ...mdTable(
+      ["Class", "Requests", "Share"],
+      ["l", "r", "r"],
+      Object.entries(s.statusClasses)
+        .filter(([, n]) => n > 0)
+        .map(([cls, n]) => [cls, int(n), pct(n, s.parsed)]),
+    ),
+  );
+
+  if (s.timeline && s.timeline.buckets.length > 1) {
+    out.push("", `## Traffic (${formatInterval(s.timeline.intervalMinutes)} buckets, UTC)`, "");
+    out.push(
+      ...mdTable(
+        ["Bucket start", "Requests", "5xx"],
+        ["l", "r", "r"],
+        s.timeline.buckets.map((b) => [b.start.slice(0, 16).replace("T", " "), int(b.requests), int(b.errors)]),
+      ),
+    );
+  }
+
+  const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
+  out.push(...rankedSection("Status codes", "Code", s.statusCodes, s.parsed));
+  out.push(...rankedSection("Top paths", "Path", s.topPaths, s.parsed));
+  out.push(...rankedSection("Top error paths", "Path", s.topErrorPaths, errorTotal));
+  out.push(...rankedSection("Top clients", "IP", s.topIps, s.parsed));
+  out.push(...rankedSection("Top user agents", "User agent", s.topUserAgents, s.parsed));
+
+  if (s.slowest.length > 0) {
+    out.push("", "## Slowest endpoints (by p95)", "");
+    out.push(
+      ...mdTable(
+        ["Endpoint", "Requests", "p50", "p95", "Max", "5xx"],
+        ["l", "r", "r", "r", "r", "r"],
+        s.slowest.map((e) => [
+          code(e.endpoint),
+          int(e.count),
+          formatMs(e.p50),
+          formatMs(e.p95),
+          formatMs(e.max),
+          `${(e.errorRate * 100).toFixed(1)}%`,
+        ]),
+      ),
+    );
+  }
+
+  return out.join("\n") + "\n";
+}

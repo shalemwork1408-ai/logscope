@@ -29,8 +29,10 @@ export function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 3)}...`;
 }
 
-const int = (n: number) => n.toLocaleString("en-US");
-const pct = (part: number, whole: number) =>
+/** 1234567 -> "1,234,567". */
+export const int = (n: number) => n.toLocaleString("en-US");
+/** Share of `whole` as a percentage with one decimal, "0.0%" when whole is 0. */
+export const pct = (part: number, whole: number) =>
   whole === 0 ? "0.0%" : `${((part / whole) * 100).toFixed(1)}%`;
 
 function table(rows: string[][], alignRight: boolean[]): string[] {
