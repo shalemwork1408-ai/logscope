@@ -87,6 +87,10 @@ export interface Summary {
   topReferers: Ranked[];
   /** Paths ranked by response bytes sent; `count` holds the byte total. */
   topPathsByBytes: Ranked[];
+  /** Clients ranked by response bytes sent to them; `count` holds the byte total. */
+  topIpsByBytes: Ranked[];
+  /** Sites that sent visitors, by Referer host (e.g. www.google.com); unparseable referrers are skipped. */
+  topReferringSites: Ranked[];
   /** Requests from crawlers, scripts and probes (see isAutomated). */
   automated: number;
   /** Paths ranked by how many 4xx/5xx responses they returned. */
@@ -197,6 +201,22 @@ export function stripQuery(url: string): string {
   return cut === -1 ? url : url.slice(0, cut);
 }
 
+/**
+ * Host part of a Referer URL, lowercased and without a "www." prefix, or null
+ * when the value is not an absolute URL with a host.
+ */
+export function refererHost(referer: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(referer);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  if (host === "") return null;
+  return host.startsWith("www.") ? host.slice(4) : host;
+}
+
 function bump(map: Map<string, number>, key: string): void {
   map.set(key, (map.get(key) ?? 0) + 1);
 }
@@ -243,6 +263,8 @@ export class Analyzer {
   private readonly errorPaths = new Map<string, number>();
   private readonly referers = new Map<string, number>();
   private readonly pathBytes = new Map<string, number>();
+  private readonly ipBytes = new Map<string, number>();
+  private readonly refererHosts = new Map<string, number>();
   /** Requests per minute since the epoch; coarser buckets are derived at summary time. */
   private readonly minutes = new Map<number, MinuteCount>();
   private readonly endpoints = new Map<string, EndpointAcc>();
@@ -261,8 +283,13 @@ export class Analyzer {
     bump(this.methods, entry.method);
     bump(this.agents, entry.userAgent ?? "-");
     if (entry.status >= 400) bump(this.errorPaths, entry.path);
-    if (entry.referer) bump(this.referers, stripQuery(entry.referer));
+    if (entry.referer) {
+      bump(this.referers, stripQuery(entry.referer));
+      const host = refererHost(entry.referer);
+      if (host) bump(this.refererHosts, host);
+    }
     this.pathBytes.set(entry.path, (this.pathBytes.get(entry.path) ?? 0) + entry.bytes);
+    this.ipBytes.set(entry.ip, (this.ipBytes.get(entry.ip) ?? 0) + entry.bytes);
     if (isAutomated(entry.userAgent)) this.automated++;
 
     const minute = Math.floor(entry.time.getTime() / 60_000);
@@ -368,6 +395,8 @@ export class Analyzer {
       topErrorPaths: rank(this.errorPaths, top),
       topReferers: rank(this.referers, top),
       topPathsByBytes: rank(this.pathBytes, top).filter((r) => r.count > 0),
+      topIpsByBytes: rank(this.ipBytes, top).filter((r) => r.count > 0),
+      topReferringSites: rank(this.refererHosts, top),
       latency,
       apdex: this.apdex(),
       slowRequests: this.slow.slice(0, top),

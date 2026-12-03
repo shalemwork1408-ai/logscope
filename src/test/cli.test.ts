@@ -166,6 +166,12 @@ test("reports HTTP methods and unique clients", async () => {
   assert.match(out, /Methods\n {2}count {2}share {2}method\n {5}21 {2}72\.4% {2}GET\n/);
 });
 
+test("text report ranks clients by bytes and lists referring sites", async () => {
+  const { out } = await exec([SAMPLE]);
+  assert.match(out, /Top clients by bytes received\n {5}bytes {2}share {2}ip\n {2}112\.0 kB {2}57\.8% {2}203\.0\.113\.10\n/);
+  assert.match(out, /Top referring sites\n {2}count {2}share {2}site\n {5}15 {2}51\.7% {2}shop\.example\n/);
+});
+
 test("--exclude-bots drops automated clients", async () => {
   const s = await json([SAMPLE, "--exclude-bots"]);
   assert.equal(s.parsed, 22);

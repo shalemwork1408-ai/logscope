@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LogEntry } from "../parser.js";
-import { Analyzer, MAX_BUCKETS, chooseInterval, detectSpikes, median, parseInterval, percentile, rank } from "../stats.js";
+import {
+  Analyzer,
+  MAX_BUCKETS,
+  chooseInterval,
+  detectSpikes,
+  median,
+  parseInterval,
+  percentile,
+  rank,
+  refererHost,
+} from "../stats.js";
 
 function entry(overrides: Partial<LogEntry> = {}): LogEntry {
   return {
@@ -293,4 +303,28 @@ test("apdex is null without a target or without durations", () => {
   const untimed = new Analyzer({ apdexMs: 100 });
   untimed.add(entry());
   assert.equal(untimed.summary().apdex, null);
+});
+
+test("refererHost extracts the site and ignores what is not a URL", () => {
+  assert.equal(refererHost("https://www.Google.com/search?q=x"), "google.com");
+  assert.equal(refererHost("http://news.ycombinator.com/item?id=1"), "news.ycombinator.com");
+  assert.equal(refererHost("android-app://com.example.app/"), "com.example.app");
+  for (const bad of ["not a url", "/relative/path", "about:blank"]) assert.equal(refererHost(bad), null, bad);
+});
+
+test("bytes per client and referring sites", () => {
+  const a = new Analyzer();
+  a.add(entry({ ip: "10.0.0.1", bytes: 500, referer: "https://www.google.com/" }));
+  a.add(entry({ ip: "10.0.0.1", bytes: 500, referer: "https://google.com/search?q=logs" }));
+  a.add(entry({ ip: "10.0.0.2", bytes: 2000, referer: "https://duckduckgo.com/" }));
+  a.add(entry({ ip: "10.0.0.3", bytes: 0, referer: "junk" }));
+  const s = a.summary();
+  assert.deepEqual(s.topIpsByBytes, [
+    { key: "10.0.0.2", count: 2000 },
+    { key: "10.0.0.1", count: 1000 },
+  ]);
+  assert.deepEqual(s.topReferringSites, [
+    { key: "google.com", count: 2 },
+    { key: "duckduckgo.com", count: 1 },
+  ]);
 });

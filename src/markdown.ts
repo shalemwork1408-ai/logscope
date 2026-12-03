@@ -101,8 +101,10 @@ export function renderMarkdown(s: Summary): string {
   out.push(...rankedSection("Top error paths", "Path", s.topErrorPaths, errorTotal));
   out.push(...rankedSection("Top paths by bytes sent", "Path", s.topPathsByBytes, s.totalBytes, "Bytes", formatBytes));
   out.push(...rankedSection("Top clients", "IP", s.topIps, s.parsed));
+  out.push(...rankedSection("Top clients by bytes received", "IP", s.topIpsByBytes, s.totalBytes, "Bytes", formatBytes));
   out.push(...rankedSection("Top user agents", "User agent", s.topUserAgents, s.parsed));
   out.push(...rankedSection("Top referrers", "Referrer", s.topReferers, s.parsed));
+  out.push(...rankedSection("Top referring sites", "Site", s.topReferringSites, s.parsed));
 
   if (s.slowest.length > 0) {
     out.push("", "## Slowest endpoints (by p95)", "");

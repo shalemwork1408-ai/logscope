@@ -153,6 +153,7 @@ export function renderText(s: Summary): string {
   out.push(...rankedSection("Top error paths (4xx/5xx; share of all errors)", "path", s.topErrorPaths, errorTotal));
   out.push(...rankedSection("Top paths by bytes sent", "path", s.topPathsByBytes, s.totalBytes, "bytes", formatBytes));
   out.push(...rankedSection("Top clients", "ip", s.topIps, s.parsed));
+  out.push(...rankedSection("Top clients by bytes received", "ip", s.topIpsByBytes, s.totalBytes, "bytes", formatBytes));
   out.push(
     ...rankedSection(
       "Top user agents",
@@ -169,6 +170,7 @@ export function renderText(s: Summary): string {
       s.parsed,
     ),
   );
+  out.push(...rankedSection("Top referring sites", "site", s.topReferringSites, s.parsed));
 
   if (s.slowest.length > 0) {
     out.push("", "Slowest endpoints (by p95)");
