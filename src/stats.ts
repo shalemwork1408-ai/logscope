@@ -81,6 +81,8 @@ export interface Summary {
   uniqueClients: number;
   /** Requests per HTTP method; "-" for non-HTTP noise. */
   methods: Ranked[];
+  /** Requests per protocol version such as HTTP/1.1 or HTTP/2.0; "-" when the line had none. */
+  protocols: Ranked[];
   /** Most common User-Agent strings; "-" when the line had none. */
   topUserAgents: Ranked[];
   /** Most common Referer values (query string removed); requests without one are not counted. */
@@ -105,6 +107,12 @@ export interface Summary {
   slowest: EndpointLatency[];
   /** Requests over time; null when nothing was counted. */
   timeline: Timeline | null;
+  /**
+   * Requests per hour of the day (index 0 = 00:00-00:59 UTC), summed over
+   * every day in the log. Null when the log covers less than a day, where a
+   * daily pattern would mean nothing.
+   */
+  hourOfDay: number[] | null;
 }
 
 export interface SummaryOptions {
@@ -124,6 +132,8 @@ export interface SummaryOptions {
 /** Bucket widths, in minutes, considered when choosing one automatically. */
 export const STANDARD_INTERVALS = [1, 5, 15, 30, 60, 180, 360, 720, 1440, 10080];
 export const MAX_BUCKETS = 10_000;
+/** Shortest time range, in milliseconds, for which hourOfDay is reported. */
+export const HOUR_OF_DAY_MIN_SPAN_MS = 24 * 60 * 60 * 1000;
 
 /** Smallest standard interval that covers `spanMinutes` in at most `maxBuckets` buckets. */
 export function chooseInterval(spanMinutes: number, maxBuckets = 60): number {
@@ -259,6 +269,7 @@ export class Analyzer {
   private readonly paths = new Map<string, number>();
   private readonly ips = new Map<string, number>();
   private readonly methods = new Map<string, number>();
+  private readonly protocols = new Map<string, number>();
   private readonly agents = new Map<string, number>();
   private readonly errorPaths = new Map<string, number>();
   private readonly referers = new Map<string, number>();
@@ -281,6 +292,7 @@ export class Analyzer {
     bump(this.paths, entry.path);
     bump(this.ips, entry.ip);
     bump(this.methods, entry.method);
+    bump(this.protocols, entry.protocol);
     bump(this.agents, entry.userAgent ?? "-");
     if (entry.status >= 400) bump(this.errorPaths, entry.path);
     if (entry.referer) {
@@ -390,6 +402,7 @@ export class Analyzer {
       topIps: rank(this.ips, top),
       uniqueClients: this.ips.size,
       methods: rank(this.methods, top),
+      protocols: rank(this.protocols, top),
       topUserAgents: rank(this.agents, top),
       automated: this.automated,
       topErrorPaths: rank(this.errorPaths, top),
@@ -402,6 +415,7 @@ export class Analyzer {
       slowRequests: this.slow.slice(0, top),
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),
+      hourOfDay: this.hourOfDay(),
     };
   }
 
@@ -438,6 +452,17 @@ export class Analyzer {
       tolerating,
       frustrated,
     };
+  }
+
+  private hourOfDay(): number[] | null {
+    if (!this.first || !this.last) return null;
+    if (this.last.getTime() - this.first.getTime() < HOUR_OF_DAY_MIN_SPAN_MS) return null;
+    const hours = Array<number>(24).fill(0);
+    for (const [minute, c] of this.minutes) {
+      const hour = Math.floor(minute / 60) % 24;
+      hours[hour]! += c.requests;
+    }
+    return hours;
   }
 
   private timeline(requested: number | undefined): Timeline | null {

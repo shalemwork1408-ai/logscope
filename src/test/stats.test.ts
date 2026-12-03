@@ -328,3 +328,38 @@ test("bytes per client and referring sites", () => {
     { key: "duckduckgo.com", count: 1 },
   ]);
 });
+
+test("hourOfDay sums requests per UTC hour across days", () => {
+  const a = new Analyzer();
+  const at = (iso: string) => a.add(entry({ time: new Date(iso) }));
+  at("2026-01-01T09:15:00Z");
+  at("2026-01-01T09:59:59Z");
+  at("2026-01-01T23:00:00Z");
+  at("2026-01-02T09:00:00Z");
+  at("2026-01-02T10:30:00Z");
+  const hours = a.summary().hourOfDay;
+  assert.equal(hours?.length, 24);
+  assert.equal(hours?.[9], 3);
+  assert.equal(hours?.[10], 1);
+  assert.equal(hours?.[23], 1);
+  assert.equal(hours?.reduce((x, y) => x + y, 0), 5);
+});
+
+test("hourOfDay is null for logs shorter than a day", () => {
+  const a = new Analyzer();
+  a.add(entry({ time: new Date("2026-01-01T00:00:00Z") }));
+  a.add(entry({ time: new Date("2026-01-01T23:59:59Z") }));
+  assert.equal(a.summary().hourOfDay, null);
+  assert.equal(new Analyzer().summary().hourOfDay, null);
+});
+
+test("protocols are counted per version", () => {
+  const a = new Analyzer();
+  a.add(entry({ protocol: "HTTP/2.0" }));
+  a.add(entry({ protocol: "HTTP/2.0" }));
+  a.add(entry({ protocol: "HTTP/1.1" }));
+  assert.deepEqual(a.summary().protocols, [
+    { key: "HTTP/2.0", count: 2 },
+    { key: "HTTP/1.1", count: 1 },
+  ]);
+});

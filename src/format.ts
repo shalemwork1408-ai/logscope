@@ -112,6 +112,20 @@ export function renderTimeline(t: Timeline): string[] {
   return out;
 }
 
+/** Renders requests per hour of the day as a bar chart, quiet hours included. */
+export function renderHourOfDay(hours: readonly number[]): string[] {
+  const peak = Math.max(...hours);
+  const busiest = hours.indexOf(peak);
+  const out = ["", `Traffic by hour of day (UTC; busiest ${String(busiest).padStart(2, "0")}:00)`];
+  const countWidth = int(peak).length;
+  hours.forEach((n, hour) => {
+    const len = peak === 0 ? 0 : Math.round((n / peak) * BAR_WIDTH);
+    const bar = "#".repeat(n > 0 ? Math.max(1, len) : 0).padEnd(BAR_WIDTH);
+    out.push(`  ${String(hour).padStart(2, "0")}:00  ${bar}  ${int(n).padStart(countWidth)}`);
+  });
+  return out;
+}
+
 /** Renders a summary as a plain-text report for the terminal. */
 export function renderText(s: Summary): string {
   const out: string[] = [];
@@ -145,9 +159,11 @@ export function renderText(s: Summary): string {
   );
 
   if (s.timeline && s.timeline.buckets.length > 1) out.push(...renderTimeline(s.timeline));
+  if (s.hourOfDay) out.push(...renderHourOfDay(s.hourOfDay));
 
   out.push(...rankedSection("Status codes", "code", s.statusCodes, s.parsed));
   out.push(...rankedSection("Methods", "method", s.methods, s.parsed));
+  out.push(...rankedSection("Protocols", "protocol", s.protocols, s.parsed));
   out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));
   const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
   out.push(...rankedSection("Top error paths (4xx/5xx; share of all errors)", "path", s.topErrorPaths, errorTotal));

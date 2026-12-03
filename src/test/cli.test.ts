@@ -185,6 +185,21 @@ test("text report ranks clients by bytes and lists referring sites", async () =>
   assert.match(out, /Top referring sites\n {2}count {2}share {2}site\n {5}15 {2}51\.7% {2}shop\.example\n/);
 });
 
+test("multi-day logs get an hour-of-day profile in text and Markdown", async () => {
+  const line = (day: number, hour: number) =>
+    `10.0.0.1 - - [0${day}/Jan/2026:${String(hour).padStart(2, "0")}:00:00 +0000] "GET / HTTP/2.0" 200 1`;
+  const log = [line(1, 9), line(1, 14), line(2, 9), line(2, 23)].join("\n");
+  const { out } = await exec([], log);
+  assert.match(out, /Traffic by hour of day \(UTC; busiest 09:00\)\n {2}00:00 {44}0\n/);
+  assert.match(out, /\n {2}09:00 {2}#{40} {2}2\n/);
+  assert.match(out, /Protocols\n {2}count {3}share {2}protocol\n {6}4 {2}100\.0% {2}HTTP\/2\.0\n/);
+  const md = (await exec(["-f", "md"], log)).out;
+  assert.match(md, /## Traffic by hour of day \(UTC\)\n\n\| Hour \| Requests \| Share \|\n\| --- \| ---: \| ---: \|\n\| 00:00 \| 0 \| 0\.0% \|/);
+  // The bundled sample covers a few minutes, so it has no profile.
+  assert.equal((await json([SAMPLE])).hourOfDay, null);
+  assert.doesNotMatch((await exec([SAMPLE])).out, /hour of day/);
+});
+
 test("--exclude-bots drops automated clients", async () => {
   const s = await json([SAMPLE, "--exclude-bots"]);
   assert.equal(s.parsed, 22);

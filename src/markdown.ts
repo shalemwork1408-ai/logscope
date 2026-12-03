@@ -94,9 +94,22 @@ export function renderMarkdown(s: Summary): string {
     );
   }
 
+  if (s.hourOfDay) {
+    const hours = s.hourOfDay;
+    out.push("", "## Traffic by hour of day (UTC)", "");
+    out.push(
+      ...mdTable(
+        ["Hour", "Requests", "Share"],
+        ["l", "r", "r"],
+        hours.map((n, hour) => [`${String(hour).padStart(2, "0")}:00`, int(n), pct(n, s.parsed)]),
+      ),
+    );
+  }
+
   const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
   out.push(...rankedSection("Status codes", "Code", s.statusCodes, s.parsed));
   out.push(...rankedSection("Methods", "Method", s.methods, s.parsed));
+  out.push(...rankedSection("Protocols", "Protocol", s.protocols, s.parsed));
   out.push(...rankedSection("Top paths", "Path", s.topPaths, s.parsed));
   out.push(...rankedSection("Top error paths", "Path", s.topErrorPaths, errorTotal));
   out.push(...rankedSection("Top paths by bytes sent", "Path", s.topPathsByBytes, s.totalBytes, "Bytes", formatBytes));
