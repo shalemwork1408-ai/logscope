@@ -1,0 +1,138 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+// Async rm: on Windows a just-destroyed stream closes its handle on the next
+// tick, and rmSync's synchronous retries would block that from happening.
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { gzipSync } from "node:zlib";
+import { run } from "../cli.js";
+import { formatBytes, formatMs } from "../format.js";
+import type { Summary } from "../stats.js";
+
+// Tests run from the repository root (see scripts/run-tests.mjs).
+const SAMPLE = join("examples", "access.log");
+
+async function exec(argv: string[], stdin = "") {
+  let out = "";
+  let err = "";
+  const code = await run(argv, {
+    stdin: Readable.from([stdin]),
+    stdout: (t) => (out += t),
+    stderr: (t) => (err += t),
+  });
+  return { code, out, err };
+}
+
+async function json(argv: string[], stdin = ""): Promise<Summary> {
+  const { code, out, err } = await exec(["--json", ...argv], stdin);
+  assert.equal(code, 0, err);
+  return JSON.parse(out) as Summary;
+}
+
+test("summarizes the bundled example log", async () => {
+  const s = await json([SAMPLE]);
+  assert.equal(s.lines, 30);
+  assert.equal(s.parsed, 29);
+  assert.equal(s.malformed, 1);
+  assert.deepEqual(s.statusClasses, { "1xx": 0, "2xx": 18, "3xx": 3, "4xx": 5, "5xx": 3 });
+  assert.equal(s.firstSeen, "2026-12-02T09:00:01.000Z");
+  assert.equal(s.lastSeen, "2026-12-02T09:06:32.000Z");
+  assert.deepEqual(s.topIps[0], { key: "198.51.100.23", count: 8 });
+
+  const checkout = s.slowest[0]!;
+  assert.equal(checkout.endpoint, "POST /api/checkout");
+  assert.equal(checkout.count, 4);
+  assert.equal(checkout.p95, 5000);
+  assert.equal(checkout.errorRate, 0.5);
+});
+
+test("renders a readable text report", async () => {
+  const { code, out } = await exec([SAMPLE, "--top", "3"]);
+  assert.equal(code, 0);
+  assert.match(out, /^29 requests \(1 malformed line skipped\)/);
+  assert.match(out, /Status classes/);
+  assert.match(out, /Slowest endpoints \(by p95\)/);
+  assert.match(out, /5\.00 s .*POST \/api\/checkout/);
+});
+
+test("reads from stdin when no file is given", async () => {
+  const line = '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x HTTP/1.1" 200 10\n';
+  const s = await json([], line + line);
+  assert.equal(s.parsed, 2);
+  assert.deepEqual(s.topPaths, [{ key: "/x", count: 2 }]);
+});
+
+test("reads gzip-compressed logs and multiple files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "logscope-"));
+  try {
+    const gz = join(dir, "access.log.1.gz");
+    writeFileSync(gz, gzipSync(readFileSync(SAMPLE)));
+    const s = await json([SAMPLE, gz]);
+    assert.equal(s.parsed, 58);
+    assert.equal(s.malformed, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test("--status and time filters narrow the report", async () => {
+  assert.equal((await json([SAMPLE, "--status", "5xx"])).parsed, 3);
+  assert.equal((await json([SAMPLE, "--status", "404,403"])).parsed, 3);
+  const window = await json([SAMPLE, "--since", "2026-12-02T09:04:00Z", "--until", "2026-12-02T09:05:00Z"]);
+  assert.deepEqual(window.topPaths, [{ key: "/healthz", count: 3 }]);
+});
+
+test("reports a missing file with exit code 1", async () => {
+  const { code, err } = await exec(["does-not-exist.log"]);
+  assert.equal(code, 1);
+  assert.match(err, /does-not-exist\.log/);
+});
+
+test("reports a corrupt gzip file with exit code 1", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "logscope-"));
+  try {
+    const bad = join(dir, "bad.log.gz");
+    writeFileSync(bad, "definitely not gzip");
+    const { code, err } = await exec([bad]);
+    assert.equal(code, 1);
+    assert.match(err, /bad\.log\.gz/);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test("rejects invalid options with exit code 2", async () => {
+  for (const argv of [
+    ["--top", "0"],
+    ["--top", "abc"],
+    ["--status", "200x"],
+    ["--since", "yesterday-ish"],
+    ["--since", "2026-02-01", "--until", "2026-01-01"],
+    ["--no-such-flag"],
+  ]) {
+    const { code, err } = await exec(argv);
+    assert.equal(code, 2, `expected usage error for ${argv.join(" ")}`);
+    assert.match(err, /^logscope: /);
+  }
+});
+
+test("--help and --version", async () => {
+  assert.match((await exec(["--help"])).out, /^Usage: logscope/);
+  assert.match((await exec(["-v"])).out, /^\d+\.\d+\.\d+\n$/);
+});
+
+test("formatBytes and formatMs edge cases", () => {
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(999), "999 B");
+  assert.equal(formatBytes(1500), "1.5 kB");
+  assert.equal(formatBytes(999_950), "1.0 MB");
+  assert.equal(formatBytes(2.5e15), "2.5 PB");
+  assert.equal(formatBytes(Number.NaN), "NaN");
+  assert.equal(formatMs(0.8), "0.8 ms");
+  assert.equal(formatMs(42.4), "42 ms");
+  assert.equal(formatMs(1250), "1.25 s");
+  assert.equal(formatMs(Number.NaN), "-");
+});

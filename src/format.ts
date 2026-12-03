@@ -1,0 +1,100 @@
+import type { Ranked, Summary } from "./stats.js";
+
+const UNITS = ["kB", "MB", "GB", "TB", "PB"];
+
+/** Human-readable decimal byte size, e.g. 1536000 -> "1.5 MB". */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes)) return String(bytes);
+  if (Math.abs(bytes) < 1000) return `${bytes} B`;
+  let value = bytes;
+  let unit = -1;
+  // Re-check after rounding so 999_950 reads "1.0 MB", not "1000.0 kB".
+  while (unit < UNITS.length - 1 && Math.abs(Number((value).toFixed(1))) >= 1000) {
+    value /= 1000;
+    unit++;
+  }
+  return `${value.toFixed(1)} ${UNITS[unit]}`;
+}
+
+/** Milliseconds with a sensible precision: "0.8 ms", "42 ms", "1.25 s". */
+export function formatMs(ms: number): string {
+  if (!Number.isFinite(ms)) return "-";
+  if (ms < 10) return `${ms.toFixed(1)} ms`;
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(2)} s`;
+}
+
+const int = (n: number) => n.toLocaleString("en-US");
+const pct = (part: number, whole: number) =>
+  whole === 0 ? "0.0%" : `${((part / whole) * 100).toFixed(1)}%`;
+
+function table(rows: string[][], alignRight: boolean[]): string[] {
+  const widths = rows[0]!.map((_, col) => Math.max(...rows.map((r) => r[col]!.length)));
+  return rows.map((row) =>
+    "  " +
+    row
+      .map((cell, col) => (alignRight[col] ? cell.padStart(widths[col]!) : cell.padEnd(widths[col]!)))
+      .join("  ")
+      .trimEnd(),
+  );
+}
+
+function rankedSection(title: string, label: string, rows: Ranked[], total: number): string[] {
+  if (rows.length === 0) return [];
+  return [
+    "",
+    title,
+    ...table(
+      [["count", "share", label], ...rows.map((r) => [int(r.count), pct(r.count, total), r.key])],
+      [true, true, false],
+    ),
+  ];
+}
+
+/** Renders a summary as a plain-text report for the terminal. */
+export function renderText(s: Summary): string {
+  const out: string[] = [];
+  const skipped = s.malformed > 0 ? ` (${int(s.malformed)} malformed line${s.malformed === 1 ? "" : "s"} skipped)` : "";
+  out.push(`${int(s.parsed)} requests${skipped}`);
+
+  if (s.parsed === 0) return out.join("\n") + "\n";
+
+  out.push(`Time range:  ${s.firstSeen} to ${s.lastSeen}`);
+  out.push(`Transferred: ${formatBytes(s.totalBytes)}`);
+
+  out.push("", "Status classes");
+  out.push(
+    ...table(
+      Object.entries(s.statusClasses)
+        .filter(([, n]) => n > 0)
+        .map(([cls, n]) => [cls, int(n), pct(n, s.parsed)]),
+      [false, true, true],
+    ),
+  );
+
+  out.push(...rankedSection("Status codes", "code", s.statusCodes, s.parsed));
+  out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));
+  out.push(...rankedSection("Top clients", "ip", s.topIps, s.parsed));
+
+  if (s.slowest.length > 0) {
+    out.push("", "Slowest endpoints (by p95)");
+    out.push(
+      ...table(
+        [
+          ["p50", "p95", "max", "reqs", "5xx", "endpoint"],
+          ...s.slowest.map((e) => [
+            formatMs(e.p50),
+            formatMs(e.p95),
+            formatMs(e.max),
+            int(e.count),
+            `${(e.errorRate * 100).toFixed(1)}%`,
+            e.endpoint,
+          ]),
+        ],
+        [true, true, true, true, true, false],
+      ),
+    );
+  }
+
+  return out.join("\n") + "\n";
+}
