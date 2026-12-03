@@ -115,6 +115,7 @@ Slowest endpoints (by p95)
 | `-x, --exclude <regex>` | Skip requests whose path matches; repeat for several patterns |
 | `-B, --exclude-bots` | Skip crawlers, scripts, HTTP libraries, probes and requests without a user agent |
 | `-g, --group-ids` | Group paths by route: numeric, UUID and long hex segments become `:id`, `:uuid`, `:hash` |
+| `-d, --path-depth <n>` | Keep only the first n path segments, e.g. `/api/products/42` becomes `/api/products` with `2` |
 | `-G, --group-ips` | Group clients by network: IPv4 /24, IPv6 /64 |
 | `-i, --interval <span>` | Timeline bucket size such as `5m`, `1h`, `1d` (default: chosen to fit about 60 rows) |
 | `--min-requests <n>` | Hide endpoints with fewer timed requests from the latency table (default 1) |
@@ -191,6 +192,11 @@ log lines, are counted as malformed.
   That is a robust z-score that the spikes themselves cannot inflate, and it also requires at
   least double the typical traffic and five extra requests. Timelines with fewer than six
   buckets are never flagged. In JSON each bucket has a `spike` field.
+- `--path-depth` is applied after `--group-ids`, so `-g -d 3` turns `/api/products/42/reviews`
+  into `/api/products/:id`. It changes the paths in every table, including latency.
+- "Top referring sites" groups referrers by host, dropping a leading `www.`; values that are
+  not absolute URLs are left out of it. "Top clients by bytes received" ranks clients by the
+  response bytes sent to them, which helps spot scrapers and heavy downloaders.
 - `--group-ips` treats IPv4-mapped IPv6 addresses (`::ffff:192.0.2.1`) as IPv4 and leaves
   values that are not IP addresses unchanged.
 - Bot detection is a user-agent heuristic: it catches clients that identify themselves
