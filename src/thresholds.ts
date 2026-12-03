@@ -1,5 +1,5 @@
 import { formatChange, relativeChange, type Comparison } from "./compare.js";
-import { formatMs, pct } from "./format.js";
+import { formatApdex, formatMs, pct } from "./format.js";
 import type { Summary } from "./stats.js";
 
 export interface Thresholds {
@@ -9,6 +9,8 @@ export interface Thresholds {
   maxP95Ms?: number;
   /** Highest acceptable relative growth of overall p95 vs the baseline (0.2 = +20%). */
   maxP95Increase?: number;
+  /** Lowest acceptable Apdex score, 0..1. */
+  minApdex?: number;
 }
 
 export interface ThresholdResult {
@@ -34,6 +36,12 @@ export function parseDurationSpec(raw: string): number | null {
   return m[2] === "s" ? n * 1000 : n;
 }
 
+/** Parses an Apdex score such as "0.85" (0..1), or returns null. */
+export function parseScore(raw: string): number | null {
+  const text = raw.trim();
+  return /^(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+)$/.test(text) ? Number(text) : null;
+}
+
 /** Compares a summary against the configured limits. */
 export function checkThresholds(s: Summary, t: Thresholds, comparison: Comparison | null = null): ThresholdResult {
   const failures: string[] = [];
@@ -54,6 +62,16 @@ export function checkThresholds(s: Summary, t: Thresholds, comparison: Compariso
       warnings.push("--max-p95 not checked: the log has no request durations");
     } else if (s.latency.p95 > t.maxP95Ms) {
       failures.push(`p95 latency ${formatMs(s.latency.p95)} exceeds --max-p95 ${formatMs(t.maxP95Ms)}`);
+    }
+  }
+
+  if (t.minApdex !== undefined) {
+    if (!s.apdex) {
+      warnings.push("--min-apdex not checked: the log has no request durations");
+    } else if (s.apdex.score < t.minApdex) {
+      failures.push(
+        `Apdex ${formatApdex(s.apdex.score)} (T = ${formatMs(s.apdex.thresholdMs)}) is below --min-apdex ${formatApdex(t.minApdex)}`,
+      );
     }
   }
 

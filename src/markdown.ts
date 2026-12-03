@@ -1,4 +1,4 @@
-import { formatBytes, formatInterval, formatMs, int, pct, truncate } from "./format.js";
+import { describeApdex, formatBytes, formatInterval, formatMs, int, pct, truncate } from "./format.js";
 import { comparisonRows, formatChange, type Comparison } from "./compare.js";
 import type { Ranked, Summary } from "./stats.js";
 
@@ -64,6 +64,8 @@ export function renderMarkdown(s: Summary): string {
         `max ${formatMs(l.max)} (${int(l.count)} timed)`,
     );
   }
+
+  if (s.apdex) out.push(`- **Apdex:** ${describeApdex(s.apdex)}`);
 
   out.push("", "## Status classes", "");
   out.push(

@@ -1,5 +1,5 @@
 import { comparisonRows, formatChange, type Comparison } from "./compare.js";
-import type { Ranked, Summary, Timeline } from "./stats.js";
+import type { Apdex, Ranked, Summary, Timeline } from "./stats.js";
 
 const UNITS = ["kB", "MB", "GB", "TB", "PB"];
 
@@ -23,6 +23,22 @@ export function formatMs(ms: number): string {
   if (ms < 10) return `${ms.toFixed(1)} ms`;
   if (ms < 1000) return `${Math.round(ms)} ms`;
   return `${(ms / 1000).toFixed(2)} s`;
+}
+
+/**
+ * Formats an Apdex score with two decimals, rounding down so a score just
+ * under a --min-apdex limit never prints as equal to it.
+ */
+export function formatApdex(score: number): string {
+  return (Math.floor(score * 100 + 1e-9) / 100).toFixed(2);
+}
+
+/** One-line Apdex description shared by the text and Markdown reports. */
+export function describeApdex(a: Apdex): string {
+  return (
+    `${formatApdex(a.score)} (T = ${formatMs(a.thresholdMs)}: ${int(a.satisfied)} satisfied, ` +
+    `${int(a.tolerating)} tolerating, ${int(a.frustrated)} frustrated)`
+  );
 }
 
 /** Shortens long strings (user agents can be hundreds of characters) for display. */
@@ -115,6 +131,8 @@ export function renderText(s: Summary): string {
         `max ${formatMs(l.max)} (${int(l.count)} timed)`,
     );
   }
+
+  if (s.apdex) out.push(`Apdex:       ${describeApdex(s.apdex)}`);
 
   out.push("", "Status classes");
   out.push(

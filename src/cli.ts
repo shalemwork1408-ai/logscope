@@ -21,7 +21,7 @@ import { ConfigError, loadConfig, mergeConfig } from "./config.js";
 import { networkOf } from "./network.js";
 import { templatePath } from "./paths.js";
 import { Analyzer, parseInterval, type Summary } from "./stats.js";
-import { checkThresholds, parseDurationSpec, parsePercent, type Thresholds } from "./thresholds.js";
+import { checkThresholds, parseDurationSpec, parsePercent, parseScore, type Thresholds } from "./thresholds.js";
 
 export const USAGE = `Usage: logscope [options] [file ...]
 
@@ -53,6 +53,10 @@ Options:
                           requests returned 5xx, e.g. 1 or 0.5%
       --max-p95 <time>    exit with code 3 if overall p95 latency is above
                           this, e.g. 800ms or 1.5s
+      --apdex <time>      report an Apdex score for this target response
+                          time, e.g. 500ms
+      --min-apdex <score> with --apdex: exit with code 3 if the score is
+                          below this, e.g. 0.85
   -b, --baseline <file>   compare against an earlier log (repeatable); the
                           same filters are applied to it
       --max-p95-increase <pct>
@@ -64,7 +68,7 @@ Options:
   -v, --version           show the version
 
 Exit codes: 0 ok, 1 a file could not be read, 2 invalid arguments,
-3 a --max-* threshold was exceeded (the report is still printed).
+3 a --max-*/--min-* threshold was not met (the report is still printed).
 `;
 
 export interface Io {
@@ -132,6 +136,8 @@ const OPTIONS = {
   interval: { type: "string", short: "i" },
   "max-error-rate": { type: "string" },
   "max-p95": { type: "string" },
+  apdex: { type: "string" },
+  "min-apdex": { type: "string" },
   baseline: { type: "string", short: "b", multiple: true },
   "max-p95-increase": { type: "string" },
   format: { type: "string", short: "f" },
@@ -142,7 +148,7 @@ const OPTIONS = {
 
 /**
  * Runs the CLI and returns its exit code: 0 ok, 1 runtime error, 2 usage
- * error, 3 a --max-* threshold was exceeded.
+ * error, 3 a --max-... or --min-apdex threshold was not met.
  */
 export async function run(argv: string[], io: Io): Promise<number> {
   let parsed;
@@ -177,6 +183,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   let top: number;
   let minRequests: number;
   let intervalMinutes: number | undefined;
+  let apdexMs: number | undefined;
   let filter: EntryFilter | undefined;
   let format: Format;
   const thresholds: Thresholds = {};
@@ -193,6 +200,21 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const ms = parseDurationSpec(values["max-p95"]);
       if (ms === null) throw new UsageError(`--max-p95 must look like 800ms or 1.5s, got "${values["max-p95"]}"`);
       thresholds.maxP95Ms = ms;
+    }
+    if (values.apdex !== undefined) {
+      const ms = parseDurationSpec(values.apdex);
+      if (ms === null || ms <= 0) {
+        throw new UsageError(`--apdex must be a positive time such as 500ms or 1s, got "${values.apdex}"`);
+      }
+      apdexMs = ms;
+    }
+    if (values["min-apdex"] !== undefined) {
+      if (apdexMs === undefined) throw new UsageError("--min-apdex needs --apdex to set the target response time");
+      const score = parseScore(values["min-apdex"]);
+      if (score === null) {
+        throw new UsageError(`--min-apdex must be a score from 0 to 1, got "${values["min-apdex"]}"`);
+      }
+      thresholds.minApdex = score;
     }
     if (values.baseline?.includes("-")) {
       throw new UsageError("--baseline must be a file; standard input is reserved for the current log");
@@ -259,7 +281,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       : undefined;
 
   const load = async (files: string[]): Promise<Analyzer | null> => {
-    const analyzer = new Analyzer({ slowRequests: top });
+    const analyzer = new Analyzer({ slowRequests: top, apdexMs });
     for (const file of files) {
       const input = file === "-" ? io.stdin : openLog(file);
       try {

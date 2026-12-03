@@ -120,6 +120,8 @@ Slowest endpoints (by p95)
 | `--min-requests <n>` | Hide endpoints with fewer timed requests from the latency table (default 1) |
 | `--max-error-rate <pct>` | Exit with code 3 if the 5xx share is above this, e.g. `1`, `0.5%` |
 | `--max-p95 <time>` | Exit with code 3 if overall p95 latency is above this, e.g. `800ms`, `1.5s` |
+| `--apdex <time>` | Report an Apdex score for this target response time, e.g. `500ms` |
+| `--min-apdex <score>` | With `--apdex`: exit with code 3 if the score is below this, e.g. `0.85` |
 | `-b, --baseline <file>` | Compare against an earlier log (repeatable); the same filters apply to it |
 | `--max-p95-increase <pct>` | With `--baseline`: exit with code 3 if overall p95 grew by more than this, e.g. `20%` |
 | `-f, --format <fmt>` | `text` (default), `json` or `markdown` (`md`) |
@@ -127,8 +129,8 @@ Slowest endpoints (by p95)
 | `-h, --help` / `-v, --version` | Help and version |
 
 Exit codes: `0` success, `1` a file could not be read (missing, unreadable, corrupt gzip),
-`2` invalid arguments, `3` a `--max-*` threshold was exceeded. With `3`, the report is still
-printed to stdout and each exceeded limit is explained on stderr.
+`2` invalid arguments, `3` a `--max-*` or `--min-apdex` threshold was not met. With `3`, the report is still
+printed to stdout and each failed limit is explained on stderr.
 
 ## Log format
 
@@ -195,8 +197,12 @@ log lines, are counted as malformed.
   (crawlers, `curl`, `python-requests`, `kube-probe`, uptime monitors...) and treats a missing
   user agent as automated. Mobile app HTTP clients such as `okhttp` are not flagged. It is not
   a defence against bots that spoof a browser.
-- If `--max-p95` is set but the log has no durations, logscope prints a warning and does not
-  fail.
+- If `--max-p95` or `--min-apdex` is set but the log has no durations, logscope prints a
+  warning and does not fail.
+- Apdex follows the usual definition for a target time T: timed requests at or under T are
+  satisfied, those up to 4T are tolerating, and slower ones are frustrated, as is any 5xx
+  response regardless of speed. The score is `(satisfied + tolerating / 2) / timed requests`,
+  from 0 to 1. It is printed rounded down to two decimals, so `0.849` shows as `0.84`.
 
 ## Config files
 
@@ -266,7 +272,7 @@ npm run typecheck
 | `src/config.ts` | `--config` loading, validation and merging |
 | `src/bots.ts` | Automated-client heuristic |
 | `src/compare.ts` | Baseline comparison metrics and formatting |
-| `src/thresholds.ts` | `--max-*` limit parsing and checks |
+| `src/thresholds.ts` | `--max-*` and `--min-apdex` limit parsing and checks |
 | `src/format.ts`, `src/markdown.ts` | Text and Markdown renderers |
 | `src/cli.ts`, `src/bin.ts` | Argument parsing and entry point |
 

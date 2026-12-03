@@ -52,6 +52,20 @@ export interface LatencySummary {
   max: number;
 }
 
+/**
+ * Apdex user-satisfaction score for a target response time T: requests at or
+ * under T are satisfied, those up to 4T are tolerating, and slower requests
+ * or 5xx responses are frustrated. score = (satisfied + tolerating / 2) / total.
+ */
+export interface Apdex {
+  thresholdMs: number;
+  /** 0 (every user frustrated) to 1 (every user satisfied). */
+  score: number;
+  satisfied: number;
+  tolerating: number;
+  frustrated: number;
+}
+
 export interface Summary {
   lines: number;
   parsed: number;
@@ -79,6 +93,8 @@ export interface Summary {
   topErrorPaths: Ranked[];
   /** Latency over every timed request; null when the log has no durations. */
   latency: LatencySummary | null;
+  /** Apdex score; null unless a target was set and the log has durations. */
+  apdex: Apdex | null;
   /** The individual requests that took longest, slowest first. */
   slowRequests: SlowRequest[];
   /** Endpoints with timing data, slowest p95 first. Empty if the log has no durations. */
@@ -193,6 +209,8 @@ interface EndpointAcc {
 export interface AnalyzerOptions {
   /** How many of the slowest individual requests to remember (default 100). */
   slowRequests?: number;
+  /** Target response time T in milliseconds for the Apdex score; no score when omitted. */
+  apdexMs?: number;
 }
 
 /** Accumulates log entries one at a time, so huge files can be streamed. */
@@ -203,7 +221,11 @@ export class Analyzer {
 
   constructor(options: AnalyzerOptions = {}) {
     this.slowCapacity = Math.max(0, options.slowRequests ?? 100);
+    this.apdexMs = options.apdexMs ?? null;
   }
+
+  private readonly apdexMs: number | null;
+  private readonly apdexCounts = { satisfied: 0, tolerating: 0, frustrated: 0 };
 
   private lines = 0;
   private malformed = 0;
@@ -253,6 +275,12 @@ export class Analyzer {
     if (entry.status >= 500) slot.errors++;
 
     if (entry.durationMs !== null) this.rememberIfSlow(entry, entry.durationMs);
+    if (entry.durationMs !== null && this.apdexMs !== null) {
+      const c = this.apdexCounts;
+      if (entry.status >= 500 || entry.durationMs > 4 * this.apdexMs) c.frustrated++;
+      else if (entry.durationMs > this.apdexMs) c.tolerating++;
+      else c.satisfied++;
+    }
 
     if (entry.durationMs !== null) {
       const key = `${entry.method} ${entry.path}`;
@@ -341,6 +369,7 @@ export class Analyzer {
       topReferers: rank(this.referers, top),
       topPathsByBytes: rank(this.pathBytes, top).filter((r) => r.count > 0),
       latency,
+      apdex: this.apdex(),
       slowRequests: this.slow.slice(0, top),
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),
@@ -366,6 +395,20 @@ export class Analyzer {
       });
     }
     return result.sort((a, b) => b.p95 - a.p95 || b.count - a.count || a.endpoint.localeCompare(b.endpoint));
+  }
+
+  private apdex(): Apdex | null {
+    if (this.apdexMs === null) return null;
+    const { satisfied, tolerating, frustrated } = this.apdexCounts;
+    const total = satisfied + tolerating + frustrated;
+    if (total === 0) return null;
+    return {
+      thresholdMs: this.apdexMs,
+      score: (satisfied + tolerating / 2) / total,
+      satisfied,
+      tolerating,
+      frustrated,
+    };
   }
 
   private timeline(requested: number | undefined): Timeline | null {

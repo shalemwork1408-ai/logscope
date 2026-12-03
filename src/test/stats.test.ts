@@ -269,3 +269,28 @@ test("timeline buckets carry the spike flag", () => {
   const buckets = a.summary().timeline!.buckets;
   assert.deepEqual(buckets.map((b) => b.spike), [false, false, false, false, false, false, true]);
 });
+
+test("apdex buckets requests by the target time and counts 5xx as frustrated", () => {
+  const a = new Analyzer({ apdexMs: 100 });
+  for (const ms of [10, 100]) a.add(entry({ durationMs: ms })); // satisfied (T is inclusive)
+  for (const ms of [101, 400]) a.add(entry({ durationMs: ms })); // tolerating (4T is inclusive)
+  a.add(entry({ durationMs: 401 })); // frustrated: too slow
+  a.add(entry({ durationMs: 5, status: 503 })); // frustrated: server error
+  a.add(entry({ status: 404 })); // no duration: not counted
+  assert.deepEqual(a.summary().apdex, {
+    thresholdMs: 100,
+    score: (2 + 2 / 2) / 6,
+    satisfied: 2,
+    tolerating: 2,
+    frustrated: 2,
+  });
+});
+
+test("apdex is null without a target or without durations", () => {
+  const plain = new Analyzer();
+  plain.add(entry({ durationMs: 10 }));
+  assert.equal(plain.summary().apdex, null);
+  const untimed = new Analyzer({ apdexMs: 100 });
+  untimed.add(entry());
+  assert.equal(untimed.summary().apdex, null);
+});

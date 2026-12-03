@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { run } from "../cli.js";
-import { parseDurationSpec, parsePercent } from "../thresholds.js";
+import { formatApdex } from "../format.js";
+import { parseDurationSpec, parsePercent, parseScore } from "../thresholds.js";
 
 const SAMPLE = join("examples", "access.log");
 
@@ -60,4 +61,43 @@ test("warns instead of failing when p95 cannot be measured", async () => {
 test("rejects malformed threshold values", async () => {
   assert.equal((await exec(["--max-error-rate", "lots"])).code, 2);
   assert.equal((await exec(["--max-p95", "1 minute"])).code, 2);
+});
+
+test("parseScore and formatApdex", () => {
+  for (const [raw, value] of [["0", 0], ["1", 1], ["0.85", 0.85], [".9", 0.9], ["1.00", 1], [" 0.5 ", 0.5]] as const) {
+    assert.equal(parseScore(raw), value, raw);
+  }
+  for (const bad of ["1.5", "-0.1", "85%", "abc", "", "0."]) assert.equal(parseScore(bad), null, bad);
+  // Rounds down, so a score just under a limit never prints as equal to it.
+  assert.equal(formatApdex(0.849), "0.84");
+  assert.equal(formatApdex(0.29), "0.29");
+  assert.equal(formatApdex(1), "1.00");
+});
+
+test("--apdex reports a score and --min-apdex gates on it", async () => {
+  const report = await exec([SAMPLE, "--apdex", "500ms"]);
+  assert.equal(report.code, 0);
+  assert.match(report.out, /Apdex: {7}0\.84 \(T = 500 ms: 24 satisfied, 1 tolerating, 4 frustrated\)/);
+
+  assert.equal((await exec([SAMPLE, "--apdex", "500ms", "--min-apdex", "0.84"])).code, 0);
+  const failed = await exec([SAMPLE, "--apdex", "500ms", "--min-apdex", "0.9"]);
+  assert.equal(failed.code, 3);
+  assert.match(failed.err, /threshold exceeded: Apdex 0\.84 \(T = 500 ms\) is below --min-apdex 0\.90/);
+  // A looser target raises the score.
+  assert.equal((await exec([SAMPLE, "--apdex", "2s", "--min-apdex", "0.85"])).code, 0);
+});
+
+test("--min-apdex warns instead of failing when the log has no durations", async () => {
+  const line = '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET / HTTP/1.1" 200 1';
+  const { code, err } = await exec(["--apdex", "1s", "--min-apdex", "0.5"], line);
+  assert.equal(code, 0);
+  assert.match(err, /warning: --min-apdex not checked/);
+});
+
+test("invalid --apdex options exit with code 2", async () => {
+  for (const argv of [["--apdex", "0"], ["--apdex", "fast"], ["--min-apdex", "0.9"], ["--apdex", "1s", "--min-apdex", "2"]]) {
+    const { code, err } = await exec([SAMPLE, ...argv]);
+    assert.equal(code, 2, argv.join(" "));
+    assert.match(err, /^logscope: /);
+  }
 });
