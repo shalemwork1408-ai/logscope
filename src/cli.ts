@@ -11,6 +11,7 @@ import {
   type EntryFilter,
   type EntryTransform,
 } from "./analyze.js";
+import { isAutomated } from "./bots.js";
 import { renderText } from "./format.js";
 import { templatePath } from "./paths.js";
 import { Analyzer, parseInterval } from "./stats.js";
@@ -29,7 +30,9 @@ Options:
       --min-requests <n>  hide endpoints with fewer timed requests (default 1)
   -x, --exclude <regex>   skip requests whose path matches (repeatable),
                           e.g. -x '^/healthz$' -x '^/static/'
-  -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
+  -B, --exclude-bots      skip crawlers, scripts, probes and requests
+                          without a user agent
+  -g, --group-ids       group paths by route: /orders/42 -> /orders/:id
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
       --json              print the summary as JSON
@@ -79,6 +82,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         until: { type: "string" },
         "min-requests": { type: "string" },
         exclude: { type: "string", short: "x", multiple: true },
+        "exclude-bots": { type: "boolean", short: "B" },
         "group-ids": { type: "boolean", short: "g" },
         interval: { type: "string", short: "i" },
         json: { type: "boolean" },
@@ -130,6 +134,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         throw new UsageError((err as Error).message);
       }
     }
+    if (values["exclude-bots"]) filters.push((entry) => !isAutomated(entry.userAgent));
     const since = isoDate("since", values.since);
     const until = isoDate("until", values.until);
     if (since && until && since >= until) throw new UsageError("--since must be earlier than --until");

@@ -43,6 +43,7 @@ test("summarizes the bundled example log", async () => {
   assert.deepEqual(s.topIps[0], { key: "198.51.100.23", count: 8 });
   assert.deepEqual(s.topUserAgents[0], { key: "Mozilla/5.0 (Macintosh)", count: 8 });
 
+  assert.equal(s.automated, 7);
   assert.deepEqual(s.topErrorPaths[0], { key: "/api/checkout", count: 2 });
   assert.equal(s.topErrorPaths.reduce((n, r) => n + r.count, 0), 8);
   assert.deepEqual(s.latency,{ count: 29, p50: 29, p95: 3002, p99: 5000, max: 5000 });
@@ -113,6 +114,15 @@ test("--exclude drops matching paths and can be repeated", async () => {
   assert.ok(!s.topPaths.some((r) => r.key === "/healthz" || r.key.startsWith("/static/")));
   // Query strings are stripped before matching.
   assert.equal((await json([SAMPLE, "-x", "page="])).parsed, 29);
+});
+
+test("--exclude-bots drops automated clients", async () => {
+  const s = await json([SAMPLE, "--exclude-bots"]);
+  assert.equal(s.parsed, 22);
+  assert.equal(s.automated, 0);
+  assert.ok(!s.topUserAgents.some((r) => /python-requests|kube-probe/.test(r.key) || r.key === "-"));
+  const { out } = await exec([SAMPLE]);
+  assert.match(out, /Automated: {3}7 requests \(24\.1%\) from bots, scripts and probes/);
 });
 
 test("--exclude runs before --group-ids", async () => {

@@ -93,6 +93,7 @@ export function renderText(s: Summary): string {
 
   out.push(`Time range:  ${s.firstSeen} to ${s.lastSeen}`);
   out.push(`Transferred: ${formatBytes(s.totalBytes)}`);
+  out.push(`Automated:   ${int(s.automated)} requests (${pct(s.automated, s.parsed)}) from bots, scripts and probes`);
   if (s.latency) {
     const l = s.latency;
     out.push(

@@ -1,3 +1,4 @@
+import { isAutomated } from "./bots.js";
 import type { LogEntry } from "./parser.js";
 
 export interface Ranked {
@@ -52,6 +53,8 @@ export interface Summary {
   topIps: Ranked[];
   /** Most common User-Agent strings; "-" when the line had none. */
   topUserAgents: Ranked[];
+  /** Requests from crawlers, scripts and probes (see isAutomated). */
+  automated: number;
   /** Paths ranked by how many 4xx/5xx responses they returned. */
   topErrorPaths: Ranked[];
   /** Latency over every timed request; null when the log has no durations. */
@@ -136,6 +139,7 @@ export class Analyzer {
   private malformed = 0;
   private parsed = 0;
   private totalBytes = 0;
+  private automated = 0;
   private first: Date | null = null;
   private last: Date | null = null;
   private readonly classes = new Map<string, number>();
@@ -161,6 +165,7 @@ export class Analyzer {
     bump(this.ips, entry.ip);
     bump(this.agents, entry.userAgent ?? "-");
     if (entry.status >= 400) bump(this.errorPaths, entry.path);
+    if (isAutomated(entry.userAgent)) this.automated++;
 
     const minute = Math.floor(entry.time.getTime() / 60_000);
     let slot = this.minutes.get(minute);
@@ -238,6 +243,7 @@ export class Analyzer {
       topPaths: rank(this.paths, top),
       topIps: rank(this.ips, top),
       topUserAgents: rank(this.agents, top),
+      automated: this.automated,
       topErrorPaths: rank(this.errorPaths, top),
       latency,
       slowest: slowest.slice(0, top),
