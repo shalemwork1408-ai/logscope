@@ -98,6 +98,20 @@ test("--group-ids merges requests to the same route", async () => {
   assert.ok(ungrouped.topPaths.some((r) => r.key === "/api/products/42"));
 });
 
+test("--exclude drops matching paths and can be repeated", async () => {
+  assert.equal((await json([SAMPLE, "--exclude", "^/healthz$"])).parsed, 26);
+  const s = await json([SAMPLE, "-x", "^/healthz$", "-x", "^/static/", "--top", "50"]);
+  assert.equal(s.parsed, 24);
+  assert.ok(!s.topPaths.some((r) => r.key === "/healthz" || r.key.startsWith("/static/")));
+  // Query strings are stripped before matching.
+  assert.equal((await json([SAMPLE, "-x", "page="])).parsed, 29);
+});
+
+test("--exclude runs before --group-ids", async () => {
+  const s = await json([SAMPLE, "-g", "-x", "^/api/products/7", "--top", "50"]);
+  assert.equal(s.topPaths.find((r) => r.key === "/api/products/:id")?.count, 1);
+});
+
 test("reports a missing file with exit code 1", async () => {
   const { code, err } = await exec(["does-not-exist.log"]);
   assert.equal(code, 1);
@@ -122,6 +136,7 @@ test("rejects invalid options with exit code 2", async () => {
     ["--top", "0"],
     ["--top", "abc"],
     ["--status", "200x"],
+    ["--exclude", "(unclosed"],
     ["--since", "yesterday-ish"],
     ["--since", "2026-02-01", "--until", "2026-01-01"],
     ["--no-such-flag"],

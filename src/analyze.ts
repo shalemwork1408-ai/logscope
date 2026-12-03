@@ -85,6 +85,21 @@ export function statusFilter(spec: string): EntryFilter {
   return (entry) => tests.some((t) => t(entry.status));
 }
 
+/**
+ * Drops entries whose path matches any of the given regular expressions.
+ * Paths are matched after the query string is removed. Throws on an invalid pattern.
+ */
+export function excludeFilter(patterns: string[]): EntryFilter {
+  const regexes = patterns.map((pattern) => {
+    try {
+      return new RegExp(pattern);
+    } catch {
+      throw new Error(`invalid --exclude pattern "${pattern}"`);
+    }
+  });
+  return (entry) => !regexes.some((re) => re.test(entry.path));
+}
+
 /** Keeps entries whose timestamp falls in [since, until). Either bound may be omitted. */
 export function timeFilter(since?: Date, until?: Date): EntryFilter {
   return (entry) =>

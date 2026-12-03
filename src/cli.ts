@@ -4,6 +4,7 @@ import type { Readable } from "node:stream";
 import {
   analyzeStream,
   combineFilters,
+  excludeFilter,
   openLog,
   statusFilter,
   timeFilter,
@@ -26,6 +27,8 @@ Options:
       --since <time>      only count requests at or after this ISO 8601 time
       --until <time>      only count requests before this ISO 8601 time
       --min-requests <n>  hide endpoints with fewer timed requests (default 1)
+  -x, --exclude <regex>   skip requests whose path matches (repeatable),
+                          e.g. -x '^/healthz$' -x '^/static/'
   -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
       --json             print the summary as JSON
   -h, --help              show this help
@@ -73,6 +76,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         since: { type: "string" },
         until: { type: "string" },
         "min-requests": { type: "string" },
+        exclude: { type: "string", short: "x", multiple: true },
         "group-ids": { type: "boolean", short: "g" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -104,6 +108,13 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (values.status !== undefined) {
       try {
         filters.push(statusFilter(values.status));
+      } catch (err) {
+        throw new UsageError((err as Error).message);
+      }
+    }
+    if (values.exclude && values.exclude.length > 0) {
+      try {
+        filters.push(excludeFilter(values.exclude));
       } catch (err) {
         throw new UsageError((err as Error).message);
       }
