@@ -24,6 +24,11 @@ export function formatMs(ms: number): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
+/** Shortens long strings (user agents can be hundreds of characters) for display. */
+export function truncate(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 3)}...`;
+}
+
 const int = (n: number) => n.toLocaleString("en-US");
 const pct = (part: number, whole: number) =>
   whole === 0 ? "0.0%" : `${((part / whole) * 100).toFixed(1)}%`;
@@ -75,6 +80,14 @@ export function renderText(s: Summary): string {
   out.push(...rankedSection("Status codes", "code", s.statusCodes, s.parsed));
   out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));
   out.push(...rankedSection("Top clients", "ip", s.topIps, s.parsed));
+  out.push(
+    ...rankedSection(
+      "Top user agents",
+      "user agent",
+      s.topUserAgents.map((r) => ({ ...r, key: truncate(r.key, 80) })),
+      s.parsed,
+    ),
+  );
 
   if (s.slowest.length > 0) {
     out.push("", "Slowest endpoints (by p95)");

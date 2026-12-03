@@ -94,6 +94,17 @@ test("minRequests hides endpoints with too few samples", () => {
   );
 });
 
+test("counts user agents, using - when missing", () => {
+  const a = new Analyzer();
+  a.add(entry({ userAgent: "curl/8.4.0" }));
+  a.add(entry({ userAgent: "curl/8.4.0" }));
+  a.add(entry({ userAgent: null }));
+  assert.deepEqual(a.summary().topUserAgents, [
+    { key: "curl/8.4.0", count: 2 },
+    { key: "-", count: 1 },
+  ]);
+});
+
 test("an empty analyzer produces an empty summary", () => {
   const s = new Analyzer().summary();
   assert.equal(s.lines, 0);

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { run } from "../cli.js";
-import { formatBytes, formatMs } from "../format.js";
+import { formatBytes, formatMs, truncate } from "../format.js";
 import type { Summary } from "../stats.js";
 
 // Tests run from the repository root (see scripts/run-tests.mjs).
@@ -41,6 +41,7 @@ test("summarizes the bundled example log", async () => {
   assert.equal(s.firstSeen, "2026-12-02T09:00:01.000Z");
   assert.equal(s.lastSeen, "2026-12-02T09:06:32.000Z");
   assert.deepEqual(s.topIps[0], { key: "198.51.100.23", count: 8 });
+  assert.deepEqual(s.topUserAgents[0], { key: "Mozilla/5.0 (Macintosh)", count: 8 });
 
   const checkout = s.slowest[0]!;
   assert.equal(checkout.endpoint, "POST /api/checkout");
@@ -54,6 +55,7 @@ test("renders a readable text report", async () => {
   assert.equal(code, 0);
   assert.match(out, /^29 requests \(1 malformed line skipped\)/);
   assert.match(out, /Status classes/);
+  assert.match(out, /Top user agents/);
   assert.match(out, /Slowest endpoints \(by p95\)/);
   assert.match(out, /5\.00 s .*POST \/api\/checkout/);
 });
@@ -150,6 +152,12 @@ test("rejects invalid options with exit code 2", async () => {
 test("--help and --version", async () => {
   assert.match((await exec(["--help"])).out, /^Usage: logscope/);
   assert.match((await exec(["-v"])).out, /^\d+\.\d+\.\d+\n$/);
+});
+
+test("truncate shortens long strings only", () => {
+  assert.equal(truncate("short", 10), "short");
+  assert.equal(truncate("exactly10!", 10), "exactly10!");
+  assert.equal(truncate("this is far too long", 10), "this is...");
 });
 
 test("formatBytes and formatMs edge cases", () => {

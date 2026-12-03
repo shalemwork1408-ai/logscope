@@ -26,6 +26,8 @@ export interface Summary {
   statusCodes: Ranked[];
   topPaths: Ranked[];
   topIps: Ranked[];
+  /** Most common User-Agent strings; "-" when the line had none. */
+  topUserAgents: Ranked[];
   /** Endpoints with timing data, slowest p95 first. Empty if the log has no durations. */
   slowest: EndpointLatency[];
 }
@@ -77,6 +79,7 @@ export class Analyzer {
   private readonly codes = new Map<string, number>();
   private readonly paths = new Map<string, number>();
   private readonly ips = new Map<string, number>();
+  private readonly agents = new Map<string, number>();
   private readonly endpoints = new Map<string, EndpointAcc>();
 
   add(entry: LogEntry): void {
@@ -90,6 +93,7 @@ export class Analyzer {
     bump(this.codes, String(entry.status));
     bump(this.paths, entry.path);
     bump(this.ips, entry.ip);
+    bump(this.agents, entry.userAgent ?? "-");
 
     if (entry.durationMs !== null) {
       const key = `${entry.method} ${entry.path}`;
@@ -143,6 +147,7 @@ export class Analyzer {
       statusCodes: rank(this.codes, top),
       topPaths: rank(this.paths, top),
       topIps: rank(this.ips, top),
+      topUserAgents: rank(this.agents, top),
       slowest: slowest.slice(0, top),
     };
   }
