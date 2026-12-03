@@ -166,6 +166,19 @@ test("reports HTTP methods and unique clients", async () => {
   assert.match(out, /Methods\n {2}count {2}share {2}method\n {5}21 {2}72\.4% {2}GET\n/);
 });
 
+test("--path-depth rolls paths up to a prefix and combines with --group-ids", async () => {
+  const one = await json([SAMPLE, "--path-depth", "1", "--top", "50"]);
+  assert.deepEqual(one.topPaths.slice(0, 3), [
+    { key: "/api", count: 14 },
+    { key: "/healthz", count: 3 },
+    { key: "/login", count: 3 },
+  ]);
+  assert.equal(one.slowRequests[0]?.path, "/api");
+  const two = await json([SAMPLE, "-d", "3", "-g", "--top", "50"]);
+  assert.equal(two.topPaths.find((r) => r.key === "/api/products/:id")?.count, 4);
+  assert.equal((await exec([SAMPLE, "-d", "0"])).code, 2);
+});
+
 test("text report ranks clients by bytes and lists referring sites", async () => {
   const { out } = await exec([SAMPLE]);
   assert.match(out, /Top clients by bytes received\n {5}bytes {2}share {2}ip\n {2}112\.0 kB {2}57\.8% {2}203\.0\.113\.10\n/);

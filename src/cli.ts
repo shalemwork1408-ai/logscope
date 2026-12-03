@@ -19,7 +19,7 @@ import { renderComparisonText, renderText } from "./format.js";
 import { renderComparisonMarkdown, renderMarkdown } from "./markdown.js";
 import { ConfigError, loadConfig, mergeConfig } from "./config.js";
 import { networkOf } from "./network.js";
-import { templatePath } from "./paths.js";
+import { templatePath, truncatePath } from "./paths.js";
 import { Analyzer, parseInterval, type Summary } from "./stats.js";
 import { checkThresholds, parseDurationSpec, parsePercent, parseScore, type Thresholds } from "./thresholds.js";
 
@@ -45,6 +45,8 @@ Options:
   -B, --exclude-bots      skip crawlers, scripts, probes and requests
                           without a user agent
   -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
+  -d, --path-depth <n>    keep only the first n path segments:
+                          /api/products/42 -> /api/products with 2
   -G, --group-ips         group clients by network: IPv4 /24, IPv6 /64
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
@@ -132,6 +134,7 @@ const OPTIONS = {
   exclude: { type: "string", short: "x", multiple: true },
   "exclude-bots": { type: "boolean", short: "B" },
   "group-ids": { type: "boolean", short: "g" },
+  "path-depth": { type: "string", short: "d" },
   "group-ips": { type: "boolean", short: "G" },
   interval: { type: "string", short: "i" },
   "max-error-rate": { type: "string" },
@@ -184,6 +187,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   let minRequests: number;
   let intervalMinutes: number | undefined;
   let apdexMs: number | undefined;
+  let pathDepth: number | undefined;
   let filter: EntryFilter | undefined;
   let format: Format;
   const thresholds: Thresholds = {};
@@ -231,6 +235,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       thresholds.maxP95Increase = Number(m[1]) / 100;
     }
     top = positiveInt("top", values.top, 10);
+    if (values["path-depth"] !== undefined) pathDepth = positiveInt("path-depth", values["path-depth"], 1);
     minRequests = positiveInt("min-requests", values["min-requests"], 1);
     if (values.interval !== undefined) {
       const parsedInterval = parseInterval(values.interval);
@@ -271,11 +276,15 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
   const groupIds = values["group-ids"] === true;
   const groupIps = values["group-ips"] === true;
+  const rewritePath = (path: string): string => {
+    const grouped = groupIds ? templatePath(path) : path;
+    return pathDepth === undefined ? grouped : truncatePath(grouped, pathDepth);
+  };
   const transform: EntryTransform | undefined =
-    groupIds || groupIps
+    groupIds || groupIps || pathDepth !== undefined
       ? (entry) => ({
           ...entry,
-          path: groupIds ? templatePath(entry.path) : entry.path,
+          path: rewritePath(entry.path),
           ip: groupIps ? networkOf(entry.ip) : entry.ip,
         })
       : undefined;

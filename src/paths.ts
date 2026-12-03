@@ -23,3 +23,19 @@ export function templatePath(path: string): string {
     })
     .join("/");
 }
+
+/**
+ * Keeps only the first `depth` segments of a path so a whole section of a
+ * site can be counted as one entry:
+ *
+ *   truncatePath("/api/products/42/reviews", 2) -> /api/products
+ *
+ * Paths that are already short enough, and values that are not paths (such
+ * as "-" for non-HTTP noise), are returned unchanged.
+ */
+export function truncatePath(path: string, depth: number): string {
+  if (!path.startsWith("/")) return path;
+  const segments = path.slice(1).split("/");
+  if (segments.length <= depth) return path;
+  return "/" + segments.slice(0, depth).join("/");
+}

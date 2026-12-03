@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { templatePath } from "../paths.js";
+import { templatePath, truncatePath } from "../paths.js";
 
 test("replaces numeric segments with :id", () => {
   assert.equal(templatePath("/api/orders/9917"), "/api/orders/:id");
@@ -24,4 +24,13 @@ test("leaves ordinary segments alone", () => {
 
 test("keeps a trailing slash", () => {
   assert.equal(templatePath("/api/orders/12/"), "/api/orders/:id/");
+});
+
+test("truncatePath keeps the first n segments", () => {
+  assert.equal(truncatePath("/api/products/42/reviews", 2), "/api/products");
+  assert.equal(truncatePath("/api/products/42/reviews", 1), "/api");
+  assert.equal(truncatePath("/api/products", 2), "/api/products");
+  assert.equal(truncatePath("/api/products/", 2), "/api/products");
+  assert.equal(truncatePath("/", 1), "/");
+  assert.equal(truncatePath("-", 1), "-");
 });
