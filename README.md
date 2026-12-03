@@ -48,6 +48,12 @@ logscope canary.log --max-error-rate 1% --max-p95 800ms || echo "canary unhealth
 
 # what changed since the deploy? fail if p95 got more than 20% worse
 logscope after-deploy.log --baseline before-deploy.log --max-p95-increase 20%
+
+# is a whole network hammering us? group clients by /24 (IPv4) or /64 (IPv6)
+logscope access.log --group-ips --top 5
+
+# keep the team's standard options in a file
+logscope access.log --config logscope.config.json
 ```
 
 Running it on the bundled sample,
@@ -98,6 +104,7 @@ Slowest endpoints (by p95)
 
 | Option | Description |
 | --- | --- |
+| `-c, --config <file>` | Read default options from a JSON file (see below) |
 | `-n, --top <n>` | Rows per top-N list (default 10) |
 | `--status <spec>` | Only count matching statuses: `5xx`, `404`, `4xx,503` |
 | `--since <time>` | Only count requests at or after this ISO 8601 time |
@@ -105,6 +112,7 @@ Slowest endpoints (by p95)
 | `-x, --exclude <regex>` | Skip requests whose path matches; repeat for several patterns |
 | `-B, --exclude-bots` | Skip crawlers, scripts, HTTP libraries, probes and requests without a user agent |
 | `-g, --group-ids` | Group paths by route: numeric, UUID and long hex segments become `:id`, `:uuid`, `:hash` |
+| `-G, --group-ips` | Group clients by network: IPv4 /24, IPv6 /64 |
 | `-i, --interval <span>` | Timeline bucket size such as `5m`, `1h`, `1d` (default: chosen to fit about 60 rows) |
 | `--min-requests <n>` | Hide endpoints with fewer timed requests from the latency table (default 1) |
 | `--max-error-rate <pct>` | Exit with code 3 if the 5xx share is above this, e.g. `1`, `0.5%` |
@@ -170,12 +178,42 @@ log lines, are counted as malformed.
   `--interval` would produce more than 10,000 rows, a wider one is used; the JSON output
   reports the width actually used in `timeline.intervalMinutes`.
 - Percentiles use the nearest-rank method; latency samples are held in memory per endpoint.
+- The "Slowest requests" table lists individual requests (time, status, client, request), so
+  you can find them in the raw log. Its length follows `--top`.
+- Traffic spikes are flagged when a timeline bucket's request count exceeds
+  `median + max(3.5 x 1.4826 x MAD, median, 5)`, where MAD is the median absolute deviation.
+  That is a robust z-score that the spikes themselves cannot inflate, and it also requires at
+  least double the typical traffic and five extra requests. Timelines with fewer than six
+  buckets are never flagged. In JSON each bucket has a `spike` field.
+- `--group-ips` treats IPv4-mapped IPv6 addresses (`::ffff:192.0.2.1`) as IPv4 and leaves
+  values that are not IP addresses unchanged.
 - Bot detection is a user-agent heuristic: it catches clients that identify themselves
   (crawlers, `curl`, `python-requests`, `kube-probe`, uptime monitors...) and treats a missing
   user agent as automated. Mobile app HTTP clients such as `okhttp` are not flagged. It is not
   a defence against bots that spoof a browser.
 - If `--max-p95` is set but the log has no durations, logscope prints a warning and does not
   fail.
+
+## Config files
+
+`--config` reads a JSON object whose keys are the long option names. The values use the same
+syntax as on the command line, and numbers are accepted where a number makes sense:
+
+```json
+{
+  "exclude": ["^/healthz$", "^/static/"],
+  "exclude-bots": true,
+  "group-ids": true,
+  "top": 5,
+  "max-error-rate": "15%",
+  "max-p95": "4s"
+}
+```
+
+Options given on the command line override the file. Repeatable options (`exclude`,
+`baseline`) are combined, with the file's values first. Unknown keys, wrong value types,
+unreadable files and invalid JSON stop logscope with exit code `2` and a message naming the
+problem. A ready-made example is in `examples/logscope.config.json`.
 
 ## Comparing with a baseline
 
@@ -220,6 +258,8 @@ npm run typecheck
 | `src/stats.ts` | Streaming aggregation: counts, percentiles, timeline |
 | `src/analyze.ts` | File/stdin/gzip input and entry filters |
 | `src/paths.ts` | Route templating for `--group-ids` |
+| `src/network.ts` | IPv4/IPv6 network grouping for `--group-ips` |
+| `src/config.ts` | `--config` loading, validation and merging |
 | `src/bots.ts` | Automated-client heuristic |
 | `src/compare.ts` | Baseline comparison metrics and formatting |
 | `src/thresholds.ts` | `--max-*` limit parsing and checks |
