@@ -167,6 +167,25 @@ export function renderText(s: Summary): string {
     );
   }
 
+  if (s.slowRequests.length > 0) {
+    out.push("", "Slowest requests");
+    out.push(
+      ...table(
+        [
+          ["duration", "status", "time (UTC)", "client", "request"],
+          ...s.slowRequests.map((r) => [
+            formatMs(r.durationMs),
+            String(r.status),
+            r.time.slice(0, 19).replace("T", " "),
+            r.ip,
+            `${r.method} ${r.path}`,
+          ]),
+        ],
+        [true, true, false, false, false],
+      ),
+    );
+  }
+
   return out.join("\n") + "\n";
 }
 

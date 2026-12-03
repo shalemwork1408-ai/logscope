@@ -219,3 +219,24 @@ test("ranks paths by bytes sent and leaves out zero-byte paths", () => {
     { key: "/small", count: 25 },
   ]);
 });
+
+test("keeps the slowest individual requests, slowest first, earliest on ties", () => {
+  const a = new Analyzer({ slowRequests: 3 });
+  const durations = [5, 9, 1, 9, 7, 3];
+  durations.forEach((d, i) => a.add(entry({ ip: `10.0.0.${i}`, durationMs: d })));
+  a.add(entry({ ip: "untimed" }));
+  assert.deepEqual(
+    a.summary().slowRequests.map((r) => [r.durationMs, r.ip]),
+    [[9, "10.0.0.1"], [9, "10.0.0.3"], [7, "10.0.0.4"]],
+  );
+});
+
+test("slowRequests respects top and a capacity of zero", () => {
+  const a = new Analyzer();
+  for (let i = 1; i <= 20; i++) a.add(entry({ durationMs: i }));
+  assert.deepEqual(a.summary({ top: 2 }).slowRequests.map((r) => r.durationMs), [20, 19]);
+
+  const none = new Analyzer({ slowRequests: 0 });
+  none.add(entry({ durationMs: 50 }));
+  assert.deepEqual(none.summary().slowRequests, []);
+});

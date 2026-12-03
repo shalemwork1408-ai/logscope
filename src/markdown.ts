@@ -113,6 +113,23 @@ export function renderMarkdown(s: Summary): string {
     );
   }
 
+  if (s.slowRequests.length > 0) {
+    out.push("", "## Slowest requests", "");
+    out.push(
+      ...mdTable(
+        ["Duration", "Status", "Time (UTC)", "Client", "Request"],
+        ["r", "r", "l", "l", "l"],
+        s.slowRequests.map((r) => [
+          formatMs(r.durationMs),
+          String(r.status),
+          r.time.slice(0, 19).replace("T", " "),
+          code(r.ip),
+          code(`${r.method} ${r.path}`),
+        ]),
+      ),
+    );
+  }
+
   return out.join("\n") + "\n";
 }
 

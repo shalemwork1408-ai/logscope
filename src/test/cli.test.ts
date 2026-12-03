@@ -44,6 +44,15 @@ test("summarizes the bundled example log", async () => {
   assert.deepEqual(s.topUserAgents[0], { key: "Mozilla/5.0 (Macintosh)", count: 8 });
 
   assert.equal(s.automated, 7);
+  assert.deepEqual(s.slowRequests[0], {
+    time: "2026-12-02T09:05:30.000Z",
+    method: "POST",
+    path: "/api/checkout",
+    status: 504,
+    durationMs: 5000,
+    ip: "192.0.2.55",
+  });
+  assert.deepEqual(s.slowRequests.slice(1, 3).map((r) => r.durationMs), [3002, 2415]);
   assert.deepEqual(s.topReferers[0], { key: "https://shop.example/", count: 8 });
   assert.deepEqual(s.topPathsByBytes[0], { key: "/static/app.js", count: 84211 });
   assert.deepEqual(s.topErrorPaths[0], { key: "/api/checkout", count: 2 });
@@ -63,6 +72,7 @@ test("renders a readable text report", async () => {
   assert.match(out, /^29 requests \(1 malformed line skipped\)/);
   assert.match(out, /Status classes/);
   assert.match(out, /Top user agents/);
+  assert.match(out, /Slowest requests\n\s+duration\s+status\s+time \(UTC\)\s+client\s+request\n\s+5\.00 s\s+504\s+2026-12-02 09:05:30\s+192\.0\.2\.55\s+POST \/api\/checkout\n/);
   assert.match(out, /Top referrers\n.*\n\s+8\s+27\.6%\s+https:\/\/shop\.example\/\n/);
   assert.match(out, /Top paths by bytes sent\n\s+bytes\s+share\s+path\n\s+84\.2 kB\s+43\.5%\s+\/static\/app\.js\n/);
   assert.match(out, /Top error paths \(4xx\/5xx; share of all errors\)\n.*\n\s+2\s+25\.0%\s+\/api\/checkout\n/);

@@ -227,7 +227,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     : undefined;
 
   const load = async (files: string[]): Promise<Analyzer | null> => {
-    const analyzer = new Analyzer();
+    const analyzer = new Analyzer({ slowRequests: top });
     for (const file of files) {
       const input = file === "-" ? io.stdin : openLog(file);
       try {

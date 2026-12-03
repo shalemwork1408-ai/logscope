@@ -31,6 +31,16 @@ export interface Timeline {
   buckets: TimeBucket[];
 }
 
+/** One individual request, kept because it was among the slowest. */
+export interface SlowRequest {
+  time: string;
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  ip: string;
+}
+
 export interface LatencySummary {
   /** Number of requests that carried a duration. */
   count: number;
@@ -63,6 +73,8 @@ export interface Summary {
   topErrorPaths: Ranked[];
   /** Latency over every timed request; null when the log has no durations. */
   latency: LatencySummary | null;
+  /** The individual requests that took longest, slowest first. */
+  slowRequests: SlowRequest[];
   /** Endpoints with timing data, slowest p95 first. Empty if the log has no durations. */
   slowest: EndpointLatency[];
   /** Requests over time; null when nothing was counted. */
@@ -143,8 +155,21 @@ interface EndpointAcc {
   errors: number;
 }
 
+export interface AnalyzerOptions {
+  /** How many of the slowest individual requests to remember (default 100). */
+  slowRequests?: number;
+}
+
 /** Accumulates log entries one at a time, so huge files can be streamed. */
 export class Analyzer {
+  /** Slowest requests seen so far, slowest first, at most `slowCapacity` long. */
+  private readonly slow: SlowRequest[] = [];
+  private readonly slowCapacity: number;
+
+  constructor(options: AnalyzerOptions = {}) {
+    this.slowCapacity = Math.max(0, options.slowRequests ?? 100);
+  }
+
   private lines = 0;
   private malformed = 0;
   private parsed = 0;
@@ -190,6 +215,8 @@ export class Analyzer {
     slot.requests++;
     if (entry.status >= 500) slot.errors++;
 
+    if (entry.durationMs !== null) this.rememberIfSlow(entry, entry.durationMs);
+
     if (entry.durationMs !== null) {
       const key = `${entry.method} ${entry.path}`;
       let acc = this.endpoints.get(key);
@@ -200,6 +227,32 @@ export class Analyzer {
       acc.durations.push(entry.durationMs);
       if (entry.status >= 500) acc.errors++;
     }
+  }
+
+  /**
+   * Keeps the request if it is among the slowest seen. Insertion keeps the
+   * list sorted; on equal durations the earlier request stays ahead.
+   */
+  private rememberIfSlow(entry: LogEntry, durationMs: number): void {
+    const list = this.slow;
+    if (this.slowCapacity === 0) return;
+    if (list.length === this.slowCapacity && durationMs <= list[list.length - 1]!.durationMs) return;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid]!.durationMs >= durationMs) lo = mid + 1;
+      else hi = mid;
+    }
+    list.splice(lo, 0, {
+      time: entry.time.toISOString(),
+      method: entry.method,
+      path: entry.path,
+      status: entry.status,
+      durationMs,
+      ip: entry.ip,
+    });
+    if (list.length > this.slowCapacity) list.pop();
   }
 
   addMalformed(): void {
@@ -249,6 +302,7 @@ export class Analyzer {
       topReferers: rank(this.referers, top),
       topPathsByBytes: rank(this.pathBytes, top).filter((r) => r.count > 0),
       latency,
+      slowRequests: this.slow.slice(0, top),
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),
     };
