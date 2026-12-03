@@ -130,6 +130,26 @@ test("--exclude drops matching paths and can be repeated", async () => {
   assert.equal((await json([SAMPLE, "-x", "page="])).parsed, 29);
 });
 
+test("--include keeps only matching paths and can be repeated", async () => {
+  const api = await json([SAMPLE, "--include", "^/api/", "--top", "50"]);
+  assert.equal(api.parsed, 14);
+  assert.ok(api.topPaths.every((r) => r.key.startsWith("/api/")));
+  assert.equal((await json([SAMPLE, "-I", "^/api/", "-I", "^/login"])).parsed, 17);
+  // --exclude still applies to what --include kept.
+  assert.equal((await json([SAMPLE, "-I", "^/api/", "-x", "^/api/products$"])).parsed, 10);
+});
+
+test("--method keeps only the listed HTTP methods", async () => {
+  assert.equal((await json([SAMPLE, "--method", "GET"])).parsed, 21);
+  const post = await json([SAMPLE, "-m", "post", "--top", "50"]);
+  assert.equal(post.parsed, 7);
+  assert.deepEqual(
+    post.topPaths.map((r) => r.key),
+    ["/api/checkout", "/login", "/api/cart"],
+  );
+  assert.equal((await json([SAMPLE, "-m", "GET, POST"])).parsed, 28);
+});
+
 test("--exclude-bots drops automated clients", async () => {
   const s = await json([SAMPLE, "--exclude-bots"]);
   assert.equal(s.parsed, 22);
@@ -210,6 +230,9 @@ test("rejects invalid options with exit code 2", async () => {
     ["--top", "abc"],
     ["--status", "200x"],
     ["--exclude", "(unclosed"],
+    ["--include", "[bad"],
+    ["--method", "GET,"],
+    ["--method", "GE T"],
     ["--interval", "90s"],
     ["--since", "yesterday-ish"],
     ["--since", "2026-02-01", "--until", "2026-01-01"],

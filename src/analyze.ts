@@ -87,19 +87,48 @@ export function statusFilter(spec: string): EntryFilter {
   return (entry) => tests.some((t) => t(entry.status));
 }
 
+function compilePatterns(option: string, patterns: string[]): RegExp[] {
+  return patterns.map((pattern) => {
+    try {
+      return new RegExp(pattern);
+    } catch {
+      throw new Error(`invalid --${option} pattern "${pattern}"`);
+    }
+  });
+}
+
 /**
  * Drops entries whose path matches any of the given regular expressions.
  * Paths are matched after the query string is removed. Throws on an invalid pattern.
  */
 export function excludeFilter(patterns: string[]): EntryFilter {
-  const regexes = patterns.map((pattern) => {
-    try {
-      return new RegExp(pattern);
-    } catch {
-      throw new Error(`invalid --exclude pattern "${pattern}"`);
-    }
-  });
+  const regexes = compilePatterns("exclude", patterns);
   return (entry) => !regexes.some((re) => re.test(entry.path));
+}
+
+/**
+ * Keeps only entries whose path matches at least one of the given regular
+ * expressions (query string removed). Throws on an invalid pattern.
+ */
+export function includeFilter(patterns: string[]): EntryFilter {
+  const regexes = compilePatterns("include", patterns);
+  return (entry) => regexes.some((re) => re.test(entry.path));
+}
+
+/**
+ * Keeps entries whose HTTP method is in a comma-separated list such as
+ * `GET` or `post,put,delete` (case-insensitive). Throws on an invalid list.
+ */
+export function methodFilter(spec: string): EntryFilter {
+  const methods = new Set<string>();
+  for (const raw of spec.split(",")) {
+    const method = raw.trim().toUpperCase();
+    if (!/^[A-Z]+$/.test(method)) {
+      throw new Error(`invalid method "${raw.trim()}" in --method (expected e.g. GET or POST,PUT)`);
+    }
+    methods.add(method);
+  }
+  return (entry) => methods.has(entry.method.toUpperCase());
 }
 
 /** Keeps entries whose timestamp falls in [since, until). Either bound may be omitted. */

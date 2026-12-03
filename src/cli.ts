@@ -5,6 +5,8 @@ import {
   analyzeStream,
   combineFilters,
   excludeFilter,
+  includeFilter,
+  methodFilter,
   openLog,
   statusFilter,
   timeFilter,
@@ -35,6 +37,9 @@ Options:
       --since <time>      only count requests at or after this ISO 8601 time
       --until <time>      only count requests before this ISO 8601 time
       --min-requests <n>  hide endpoints with fewer timed requests (default 1)
+  -I, --include <regex>   only count requests whose path matches (repeatable;
+                          a path matching any pattern is kept)
+  -m, --method <list>     only count these HTTP methods, e.g. POST,PUT
   -x, --exclude <regex>   skip requests whose path matches (repeatable),
                           e.g. -x '^/healthz$' -x '^/static/'
   -B, --exclude-bots      skip crawlers, scripts, probes and requests
@@ -118,6 +123,8 @@ const OPTIONS = {
   since: { type: "string" },
   until: { type: "string" },
   "min-requests": { type: "string" },
+  include: { type: "string", short: "I", multiple: true },
+  method: { type: "string", short: "m" },
   exclude: { type: "string", short: "x", multiple: true },
   "exclude-bots": { type: "boolean", short: "B" },
   "group-ids": { type: "boolean", short: "g" },
@@ -211,20 +218,21 @@ export async function run(argv: string[], io: Io): Promise<number> {
       intervalMinutes = parsedInterval;
     }
     const filters: EntryFilter[] = [];
-    if (values.status !== undefined) {
+    const optional = (build: () => EntryFilter) => {
       try {
-        filters.push(statusFilter(values.status));
+        filters.push(build());
       } catch (err) {
         throw new UsageError((err as Error).message);
       }
-    }
-    if (values.exclude && values.exclude.length > 0) {
-      try {
-        filters.push(excludeFilter(values.exclude));
-      } catch (err) {
-        throw new UsageError((err as Error).message);
-      }
-    }
+    };
+    const status = values.status;
+    if (status !== undefined) optional(() => statusFilter(status));
+    const include = values.include;
+    if (include && include.length > 0) optional(() => includeFilter(include));
+    const exclude = values.exclude;
+    if (exclude && exclude.length > 0) optional(() => excludeFilter(exclude));
+    const method = values.method;
+    if (method !== undefined) optional(() => methodFilter(method));
     if (values["exclude-bots"]) filters.push((entry) => !isAutomated(entry.userAgent));
     const since = isoDate("since", values.since);
     const until = isoDate("until", values.until);

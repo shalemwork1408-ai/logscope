@@ -109,6 +109,8 @@ Slowest endpoints (by p95)
 | `--status <spec>` | Only count matching statuses: `5xx`, `404`, `4xx,503` |
 | `--since <time>` | Only count requests at or after this ISO 8601 time |
 | `--until <time>` | Only count requests before this ISO 8601 time |
+| `-I, --include <regex>` | Only count requests whose path matches; repeat to keep several patterns |
+| `-m, --method <list>` | Only count these HTTP methods, e.g. `POST` or `post,put,delete` |
 | `-x, --exclude <regex>` | Skip requests whose path matches; repeat for several patterns |
 | `-B, --exclude-bots` | Skip crawlers, scripts, HTTP libraries, probes and requests without a user agent |
 | `-g, --group-ids` | Group paths by route: numeric, UUID and long hex segments become `:id`, `:uuid`, `:hash` |
@@ -172,8 +174,9 @@ log lines, are counted as malformed.
 - Lines that cannot be parsed are counted as malformed and skipped, not treated as fatal.
 - Non-HTTP noise such as TLS handshakes sent to a plain-HTTP port is kept with method `-`,
   so it still shows up in status and client counts.
-- `--exclude` matches the query-stripped path and runs before `--group-ids`, so you can
-  exclude a specific object (`-x '^/orders/42$'`) and still group the rest.
+- `--include` and `--exclude` match the query-stripped path and run before `--group-ids`, so
+  you can exclude a specific object (`-x '^/orders/42$'`) and still group the rest. A request
+  must match at least one `--include` pattern and no `--exclude` pattern to be counted.
 - Timeline buckets are aligned to UTC and include quiet periods as zero rows. If an explicit
   `--interval` would produce more than 10,000 rows, a wider one is used; the JSON output
   reports the width actually used in `timeline.intervalMinutes`.
