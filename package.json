@@ -1,6 +1,6 @@
 {
   "name": "logscope",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fast command-line analyzer for nginx/Apache access logs: status codes, top endpoints, top clients and latency percentiles.",
   "type": "module",
   "bin": {
