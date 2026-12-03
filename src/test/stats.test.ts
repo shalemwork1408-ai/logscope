@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { LogEntry } from "../parser.js";
+import { Analyzer, percentile, rank } from "../stats.js";
+
+function entry(overrides: Partial<LogEntry> = {}): LogEntry {
+  return {
+    ip: "10.0.0.1",
+    user: null,
+    time: new Date("2026-01-01T00:00:00Z"),
+    method: "GET",
+    path: "/",
+    protocol: "HTTP/1.1",
+    status: 200,
+    bytes: 100,
+    referer: null,
+    userAgent: null,
+    durationMs: null,
+    ...overrides,
+  };
+}
+
+test("percentile uses nearest-rank", () => {
+  const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  assert.equal(percentile(xs, 50), 5);
+  assert.equal(percentile(xs, 95), 10);
+  assert.equal(percentile(xs, 0), 1);
+  assert.equal(percentile(xs, 100), 10);
+  assert.equal(percentile([42], 95), 42);
+  assert.ok(Number.isNaN(percentile([], 50)));
+});
+
+test("rank sorts by count then key and applies the limit", () => {
+  const m = new Map([["b", 2], ["a", 2], ["c", 5], ["d", 1]]);
+  assert.deepEqual(rank(m, 3), [
+    { key: "c", count: 5 },
+    { key: "a", count: 2 },
+    { key: "b", count: 2 },
+  ]);
+});
+
+test("summary counts lines, statuses, bytes and time range", () => {
+  const a = new Analyzer();
+  a.add(entry({ status: 200, bytes: 10, time: new Date("2026-01-01T00:00:05Z") }));
+  a.add(entry({ status: 404, bytes: 20, time: new Date("2026-01-01T00:00:01Z") }));
+  a.add(entry({ status: 503, bytes: 30, time: new Date("2026-01-01T00:00:09Z") }));
+  a.addMalformed();
+
+  const s = a.summary();
+  assert.equal(s.lines, 4);
+  assert.equal(s.parsed, 3);
+  assert.equal(s.malformed, 1);
+  assert.equal(s.totalBytes, 60);
+  assert.equal(s.firstSeen, "2026-01-01T00:00:01.000Z");
+  assert.equal(s.lastSeen, "2026-01-01T00:00:09.000Z");
+  assert.deepEqual(s.statusClasses, { "1xx": 0, "2xx": 1, "3xx": 0, "4xx": 1, "5xx": 1 });
+});
+
+test("top lists respect the top option", () => {
+  const a = new Analyzer();
+  for (const ip of ["1.1.1.1", "1.1.1.1", "2.2.2.2", "3.3.3.3"]) a.add(entry({ ip }));
+  const s = a.summary({ top: 2 });
+  assert.equal(s.topIps.length, 2);
+  assert.deepEqual(s.topIps[0], { key: "1.1.1.1", count: 2 });
+});
+
+test("slowest endpoints are ordered by p95 and include error rate", () => {
+  const a = new Analyzer();
+  for (const d of [10, 20, 30]) a.add(entry({ path: "/fast", durationMs: d }));
+  a.add(entry({ path: "/slow", durationMs: 900 }));
+  a.add(entry({ path: "/slow", durationMs: 1200, status: 502 }));
+  a.add(entry({ path: "/untimed" }));
+
+  const s = a.summary();
+  assert.deepEqual(
+    s.slowest.map((e) => e.endpoint),
+    ["GET /slow", "GET /fast"],
+  );
+  const slow = s.slowest[0]!;
+  assert.equal(slow.count, 2);
+  assert.equal(slow.p50, 900);
+  assert.equal(slow.p95, 1200);
+  assert.equal(slow.max, 1200);
+  assert.equal(slow.errorRate, 0.5);
+});
+
+test("minRequests hides endpoints with too few samples", () => {
+  const a = new Analyzer();
+  a.add(entry({ path: "/once", durationMs: 5000 }));
+  for (let i = 0; i < 5; i++) a.add(entry({ path: "/often", durationMs: 10 }));
+  assert.deepEqual(
+    a.summary({ minRequests: 5 }).slowest.map((e) => e.endpoint),
+    ["GET /often"],
+  );
+});
+
+test("an empty analyzer produces an empty summary", () => {
+  const s = new Analyzer().summary();
+  assert.equal(s.lines, 0);
+  assert.equal(s.firstSeen, null);
+  assert.deepEqual(s.topPaths, []);
+  assert.deepEqual(s.slowest, []);
+});
