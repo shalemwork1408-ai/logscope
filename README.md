@@ -3,8 +3,12 @@
 [![CI](https://github.com/shalemwork1408-ai/logscope/actions/workflows/ci.yml/badge.svg)](https://github.com/shalemwork1408-ai/logscope/actions/workflows/ci.yml)
 
 A small, dependency-free command-line tool that turns nginx / Apache access logs into a quick
-health report: status code breakdown, traffic over time, busiest paths, top clients and user
-agents, and the slowest endpoints by p50/p95 latency.
+health report: status code breakdown, traffic over time, overall and per-endpoint p50/p95/p99
+latency, busiest and most error-prone paths, top clients and user agents, and how much traffic
+comes from bots and scripts.
+
+Reports can be printed as text, JSON or Markdown, and `--max-error-rate` / `--max-p95` turn
+logscope into a pass/fail check for CI and deploy pipelines.
 
 It streams input line by line, so it works on multi-gigabyte logs and on `.gz` rotations
 without unpacking them first.
@@ -33,6 +37,12 @@ logscope access.log --json | jq '.slowest[0]'       # machine-readable output
 
 # per-route latency, ignoring health checks and static files, hourly traffic
 logscope access.log --group-ids -x '^/healthz$' -x '^/static/' --interval 1h
+
+# human traffic only, as a Markdown report to paste into an issue or PR
+logscope access.log --exclude-bots --format markdown > report.md
+
+# fail a canary check if more than 1% of requests are 5xx or p95 is above 800 ms
+logscope canary.log --max-error-rate 1% --max-p95 800ms || echo "canary unhealthy"
 ```
 
 Running it on the bundled sample,
@@ -42,6 +52,8 @@ Running it on the bundled sample,
 24 requests (1 malformed line skipped)
 Time range:  2026-12-02T09:00:01.000Z to 2026-12-02T09:06:32.000Z
 Transferred: 97.5 kB
+Automated:   4 requests (16.7%) from bots, scripts and probes
+Latency:     p50 46 ms, p95 3.00 s, p99 5.00 s, max 5.00 s (24 timed)
 
 Status classes
   2xx  13  54.2%
@@ -57,6 +69,12 @@ Traffic (1m buckets, UTC; peak 6 at 2026-12-02 09:00)
   2026-12-02 09:04                                            0
   2026-12-02 09:05  #############                             2  (1 5xx)
   2026-12-02 09:06  #################################         5
+...
+Top error paths (4xx/5xx; share of all errors)
+  count  share  path
+      2  25.0%  /api/checkout
+      1  12.5%  -
+      1  12.5%  /.env
 ...
 Top user agents
   count  share  user agent
@@ -80,14 +98,19 @@ Slowest endpoints (by p95)
 | `--since <time>` | Only count requests at or after this ISO 8601 time |
 | `--until <time>` | Only count requests before this ISO 8601 time |
 | `-x, --exclude <regex>` | Skip requests whose path matches; repeat for several patterns |
+| `-B, --exclude-bots` | Skip crawlers, scripts, HTTP libraries, probes and requests without a user agent |
 | `-g, --group-ids` | Group paths by route: numeric, UUID and long hex segments become `:id`, `:uuid`, `:hash` |
 | `-i, --interval <span>` | Timeline bucket size such as `5m`, `1h`, `1d` (default: chosen to fit about 60 rows) |
 | `--min-requests <n>` | Hide endpoints with fewer timed requests from the latency table (default 1) |
-| `--json` | Print the full summary as JSON |
+| `--max-error-rate <pct>` | Exit with code 3 if the 5xx share is above this, e.g. `1`, `0.5%` |
+| `--max-p95 <time>` | Exit with code 3 if overall p95 latency is above this, e.g. `800ms`, `1.5s` |
+| `-f, --format <fmt>` | `text` (default), `json` or `markdown` (`md`) |
+| `--json` | Shorthand for `--format json` |
 | `-h, --help` / `-v, --version` | Help and version |
 
 Exit codes: `0` success, `1` a file could not be read (missing, unreadable, corrupt gzip),
-`2` invalid arguments.
+`2` invalid arguments, `3` a `--max-*` threshold was exceeded. With `3`, the report is still
+printed to stdout and each exceeded limit is explained on stderr.
 
 ## Log format
 
@@ -120,6 +143,12 @@ Both units are detected automatically (a decimal point means seconds). Details w
   `--interval` would produce more than 10,000 rows, a wider one is used; the JSON output
   reports the width actually used in `timeline.intervalMinutes`.
 - Percentiles use the nearest-rank method; latency samples are held in memory per endpoint.
+- Bot detection is a user-agent heuristic: it catches clients that identify themselves
+  (crawlers, `curl`, `python-requests`, `kube-probe`, uptime monitors...) and treats a missing
+  user agent as automated. Mobile app HTTP clients such as `okhttp` are not flagged. It is not
+  a defence against bots that spoof a browser.
+- If `--max-p95` is set but the log has no durations, logscope prints a warning and does not
+  fail.
 
 ## Development
 
@@ -129,9 +158,16 @@ npm test          # builds with tsc, then runs node:test suites in dist/test
 npm run typecheck
 ```
 
-The code is split into a parser (`src/parser.ts`), a streaming aggregator (`src/stats.ts`),
-input handling and filters (`src/analyze.ts`), route templating (`src/paths.ts`), text rendering (`src/format.ts`) and the
-argument parsing / entry point (`src/cli.ts`, `src/bin.ts`).
+| Module | Responsibility |
+| --- | --- |
+| `src/parser.ts` | Parse one log line into a typed entry |
+| `src/stats.ts` | Streaming aggregation: counts, percentiles, timeline |
+| `src/analyze.ts` | File/stdin/gzip input and entry filters |
+| `src/paths.ts` | Route templating for `--group-ids` |
+| `src/bots.ts` | Automated-client heuristic |
+| `src/thresholds.ts` | `--max-*` limit parsing and checks |
+| `src/format.ts`, `src/markdown.ts` | Text and Markdown renderers |
+| `src/cli.ts`, `src/bin.ts` | Argument parsing and entry point |
 
 ## License
 
