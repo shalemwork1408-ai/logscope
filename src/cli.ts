@@ -16,6 +16,7 @@ import { renderText } from "./format.js";
 import { renderMarkdown } from "./markdown.js";
 import { templatePath } from "./paths.js";
 import { Analyzer, parseInterval, type Summary } from "./stats.js";
+import { checkThresholds, parseDurationSpec, parsePercent, type Thresholds } from "./thresholds.js";
 
 export const USAGE = `Usage: logscope [options] [file ...]
 
@@ -36,10 +37,18 @@ Options:
   -g, --group-ids       group paths by route: /orders/42 -> /orders/:id
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
-  -f, --format <fmt>      output format: text (default), json or markdown
+      --max-error-rate <pct>
+                          exit with code 3 if more than this share of
+                          requests returned 5xx, e.g. 1 or 0.5%
+      --max-p95 <time>    exit with code 3 if overall p95 latency is above
+                          this, e.g. 800ms or 1.5s
+  -f, --format <fmt>     output format: text (default), json or markdown
       --json              same as --format json
   -h, --help              show this help
   -v, --version           show the version
+
+Exit codes: 0 ok, 1 a file could not be read, 2 invalid arguments,
+3 a --max-* threshold was exceeded (the report is still printed).
 `;
 
 export interface Io {
@@ -88,7 +97,10 @@ function version(): string {
   return pkg.version;
 }
 
-/** Runs the CLI and returns its exit code: 0 ok, 1 runtime error, 2 usage error. */
+/**
+ * Runs the CLI and returns its exit code: 0 ok, 1 runtime error, 2 usage
+ * error, 3 a --max-* threshold was exceeded.
+ */
 export async function run(argv: string[], io: Io): Promise<number> {
   let parsed;
   try {
@@ -105,6 +117,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         "exclude-bots": { type: "boolean", short: "B" },
         "group-ids": { type: "boolean", short: "g" },
         interval: { type: "string", short: "i" },
+        "max-error-rate": { type: "string" },
+        "max-p95": { type: "string" },
         format: { type: "string", short: "f" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -131,8 +145,21 @@ export async function run(argv: string[], io: Io): Promise<number> {
   let intervalMinutes: number | undefined;
   let filter: EntryFilter | undefined;
   let format: Format;
+  const thresholds: Thresholds = {};
   try {
     format = outputFormat(values.format, values.json);
+    if (values["max-error-rate"] !== undefined) {
+      const rate = parsePercent(values["max-error-rate"]);
+      if (rate === null) {
+        throw new UsageError(`--max-error-rate must be a percentage from 0 to 100, got "${values["max-error-rate"]}"`);
+      }
+      thresholds.maxErrorRate = rate;
+    }
+    if (values["max-p95"] !== undefined) {
+      const ms = parseDurationSpec(values["max-p95"]);
+      if (ms === null) throw new UsageError(`--max-p95 must look like 800ms or 1.5s, got "${values["max-p95"]}"`);
+      thresholds.maxP95Ms = ms;
+    }
     top = positiveInt("top", values.top, 10);
     minRequests = positiveInt("min-requests", values["min-requests"], 1);
     if (values.interval !== undefined) {
@@ -189,5 +216,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
   const summary = analyzer.summary({ top, minRequests, intervalMinutes });
   io.stdout(RENDERERS[format](summary));
-  return 0;
+
+  const { failures, warnings } = checkThresholds(summary, thresholds);
+  for (const w of warnings) io.stderr(`logscope: warning: ${w}\n`);
+  for (const f of failures) io.stderr(`logscope: threshold exceeded: ${f}\n`);
+  return failures.length > 0 ? 3 : 0;
 }
