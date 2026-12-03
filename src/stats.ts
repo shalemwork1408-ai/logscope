@@ -22,6 +22,8 @@ export interface TimeBucket {
   requests: number;
   /** 5xx responses in this bucket. */
   errors: number;
+  /** True when this bucket's traffic is unusually high compared with the rest (see detectSpikes). */
+  spike: boolean;
 }
 
 export interface Timeline {
@@ -130,6 +132,35 @@ export function percentile(sorted: readonly number[], p: number): number {
   if (p <= 0) return sorted[0]!;
   const rank = Math.ceil((p / 100) * sorted.length);
   return sorted[Math.min(rank, sorted.length) - 1]!;
+}
+
+/** Median of a list of numbers (NaN for an empty list). */
+export function median(values: readonly number[]): number {
+  if (values.length === 0) return Number.NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/** Fewer buckets than this give too little history to call anything a spike. */
+export const MIN_SPIKE_BUCKETS = 6;
+
+/**
+ * Flags unusually busy buckets. A bucket is a spike when its count exceeds
+ *
+ *   median + max(3.5 * 1.4826 * MAD, median, 5)
+ *
+ * where MAD is the median absolute deviation. The MAD term is a robust
+ * z-score cut-off that ignores the spikes themselves; the other two terms
+ * require at least double the typical traffic and at least five extra
+ * requests, so flat or tiny logs do not produce noise.
+ */
+export function detectSpikes(counts: readonly number[]): boolean[] {
+  if (counts.length < MIN_SPIKE_BUCKETS) return counts.map(() => false);
+  const med = median(counts);
+  const mad = median(counts.map((c) => Math.abs(c - med)));
+  const threshold = med + Math.max(3.5 * 1.4826 * mad, med, 5);
+  return counts.map((c) => c > threshold);
 }
 
 /** Highest counts first; ties broken alphabetically so output is stable. */
@@ -361,8 +392,12 @@ export class Analyzer {
         start: new Date(b * 60_000).toISOString(),
         requests: c?.requests ?? 0,
         errors: c?.errors ?? 0,
+        spike: false,
       });
     }
+    detectSpikes(buckets.map((b) => b.requests)).forEach((spike, i) => {
+      buckets[i]!.spike = spike;
+    });
     return { intervalMinutes: interval, buckets };
   }
 }

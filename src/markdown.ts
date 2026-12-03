@@ -79,9 +79,14 @@ export function renderMarkdown(s: Summary): string {
     out.push("", `## Traffic (${formatInterval(s.timeline.intervalMinutes)} buckets, UTC)`, "");
     out.push(
       ...mdTable(
-        ["Bucket start", "Requests", "5xx"],
-        ["l", "r", "r"],
-        s.timeline.buckets.map((b) => [b.start.slice(0, 16).replace("T", " "), int(b.requests), int(b.errors)]),
+        ["Bucket start", "Requests", "5xx", "Spike"],
+        ["l", "r", "r", "l"],
+        s.timeline.buckets.map((b) => [
+          b.start.slice(0, 16).replace("T", " "),
+          int(b.requests),
+          int(b.errors),
+          b.spike ? "**spike**" : "",
+        ]),
       ),
     );
   }

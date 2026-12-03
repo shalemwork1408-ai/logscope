@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LogEntry } from "../parser.js";
-import { Analyzer, MAX_BUCKETS, chooseInterval, parseInterval, percentile, rank } from "../stats.js";
+import { Analyzer, MAX_BUCKETS, chooseInterval, detectSpikes, median, parseInterval, percentile, rank } from "../stats.js";
 
 function entry(overrides: Partial<LogEntry> = {}): LogEntry {
   return {
@@ -145,10 +145,10 @@ test("timeline fills quiet buckets and counts 5xx per bucket", () => {
   assert.ok(t);
   assert.equal(t.intervalMinutes, 1);
   assert.deepEqual(t.buckets, [
-    { start: "2026-01-01T10:00:00.000Z", requests: 2, errors: 1 },
-    { start: "2026-01-01T10:01:00.000Z", requests: 0, errors: 0 },
-    { start: "2026-01-01T10:02:00.000Z", requests: 0, errors: 0 },
-    { start: "2026-01-01T10:03:00.000Z", requests: 1, errors: 0 },
+    { start: "2026-01-01T10:00:00.000Z", requests: 2, errors: 1, spike: false },
+    { start: "2026-01-01T10:01:00.000Z", requests: 0, errors: 0, spike: false },
+    { start: "2026-01-01T10:02:00.000Z", requests: 0, errors: 0, spike: false },
+    { start: "2026-01-01T10:03:00.000Z", requests: 1, errors: 0, spike: false },
   ]);
 });
 
@@ -239,4 +239,33 @@ test("slowRequests respects top and a capacity of zero", () => {
   const none = new Analyzer({ slowRequests: 0 });
   none.add(entry({ durationMs: 50 }));
   assert.deepEqual(none.summary().slowRequests, []);
+});
+
+test("median handles odd, even and empty lists", () => {
+  assert.equal(median([3, 1, 2]), 2);
+  assert.equal(median([4, 1, 3, 2]), 2.5);
+  assert.ok(Number.isNaN(median([])));
+});
+
+test("detectSpikes flags clear outliers only", () => {
+  assert.deepEqual(detectSpikes([10, 10, 10, 10, 10, 10, 50]), [false, false, false, false, false, false, true]);
+  // A second, smaller burst is still caught: the MAD ignores the big one.
+  assert.deepEqual(
+    detectSpikes([20, 22, 19, 21, 20, 400, 23, 90, 20]).map((s, i) => (s ? i : -1)).filter((i) => i >= 0),
+    [5, 7],
+  );
+  // Normal variation, tiny logs and short timelines are not spikes.
+  assert.ok(!detectSpikes([8, 4, 4, 3, 3, 2, 5]).includes(true));
+  assert.ok(!detectSpikes([0, 0, 0, 0, 0, 4]).includes(true));
+  assert.ok(!detectSpikes([1, 1, 1, 100]).includes(true));
+});
+
+test("timeline buckets carry the spike flag", () => {
+  const a = new Analyzer();
+  for (let m = 0; m < 6; m++) {
+    for (let i = 0; i < 3; i++) a.add(entry({ time: new Date(Date.UTC(2026, 0, 1, 10, m, i)) }));
+  }
+  for (let i = 0; i < 20; i++) a.add(entry({ time: new Date(Date.UTC(2026, 0, 1, 10, 6, i)) }));
+  const buckets = a.summary().timeline!.buckets;
+  assert.deepEqual(buckets.map((b) => b.spike), [false, false, false, false, false, false, true]);
 });

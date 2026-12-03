@@ -168,6 +168,23 @@ test("traffic timeline in JSON and text output", async () => {
   assert.match(out, /2026-12-02 09:01  #{20} {20}  4  \(1 5xx\)\n/);
 });
 
+test("spikes are marked in the text and Markdown timelines", async () => {
+  const line = (m: number, s: number) =>
+    '1.2.3.4 - - [01/Jan/2026:10:0' + m + ':' + String(s).padStart(2, "0") + ' +0000] "GET / HTTP/1.1" 200 10\n';
+  let log = "";
+  for (let m = 0; m < 6; m++) for (let s = 0; s < 3; s++) log += line(m, s);
+  for (let s = 0; s < 20; s++) log += line(6, s);
+
+  const text = (await exec([], log)).out;
+  assert.match(text, /peak 20 at 2026-01-01 10:06\) - 1 spike flagged/);
+  assert.match(text, /2026-01-01 10:06  #{40}  20  <- spike\n/);
+  assert.doesNotMatch(text, /10:05 .*spike/);
+
+  const md = (await exec(["-f", "md"], log)).out;
+  assert.match(md, /\| 2026-01-01 10:06 \| 20 \| 0 \| \*\*spike\*\* \|/);
+  assert.match(md, /\| 2026-01-01 10:05 \| 3 \| 0 \|  \|/);
+});
+
 test("reports a missing file with exit code 1", async () => {
   const { code, err } = await exec(["does-not-exist.log"]);
   assert.equal(code, 1);

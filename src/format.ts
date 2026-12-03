@@ -83,12 +83,15 @@ export function renderTimeline(t: Timeline): string[] {
     "",
     `Traffic (${formatInterval(t.intervalMinutes)} buckets, UTC; peak ${int(peak.requests)} at ${label(peak.start)})`,
   ];
+  const spikes = t.buckets.filter((b) => b.spike).length;
+  if (spikes > 0) out[1] += ` - ${spikes} spike${spikes === 1 ? "" : "s"} flagged`;
   const countWidth = int(peak.requests).length;
   for (const b of t.buckets) {
     const len = peak.requests === 0 ? 0 : Math.round((b.requests / peak.requests) * BAR_WIDTH);
     const bar = "#".repeat(b.requests > 0 ? Math.max(1, len) : 0).padEnd(BAR_WIDTH);
     const errors = b.errors > 0 ? `  (${int(b.errors)} 5xx)` : "";
-    out.push(`  ${label(b.start)}  ${bar}  ${int(b.requests).padStart(countWidth)}${errors}`);
+    const note = b.spike ? "  <- spike" : "";
+    out.push(`  ${label(b.start)}  ${bar}  ${int(b.requests).padStart(countWidth)}${errors}${note}`);
   }
   return out;
 }
