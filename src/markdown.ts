@@ -1,4 +1,5 @@
 import { formatBytes, formatInterval, formatMs, int, pct, truncate } from "./format.js";
+import { comparisonRows, formatChange, type Comparison } from "./compare.js";
 import type { Ranked, Summary } from "./stats.js";
 
 /**
@@ -11,7 +12,7 @@ export function code(text: string): string {
   return text.includes("`") ? `\`\` ${escaped} \`\`` : `\`${escaped}\``;
 }
 
-function mdTable(header: string[], align: ("l" | "r")[], rows: string[][]): string[] {
+export function mdTable(header: string[], align: ("l" | "r")[], rows: string[][]): string[] {
   return [
     `| ${header.join(" | ")} |`,
     `|${align.map((a) => (a === "r" ? " ---: " : " --- ")).join("|")}|`,
@@ -112,5 +113,28 @@ export function renderMarkdown(s: Summary): string {
     );
   }
 
+  return out.join("\n") + "\n";
+}
+
+/** Renders a baseline comparison as Markdown tables. */
+export function renderComparisonMarkdown(c: Comparison): string {
+  const out = ["", `## Compared with baseline (${int(c.baseline.requests)} requests)`, ""];
+  out.push(
+    ...mdTable(
+      ["Metric", "Baseline", "Current", "Change"],
+      ["l", "r", "r", "r"],
+      comparisonRows(c).map((r) => [r.metric, r.baseline, r.current, r.change]),
+    ),
+  );
+  if (c.endpoints.length > 0) {
+    out.push("", "### Endpoint p95 vs baseline", "");
+    out.push(
+      ...mdTable(
+        ["Endpoint", "Baseline p95", "Current p95", "Change"],
+        ["l", "r", "r", "r"],
+        c.endpoints.map((e) => [code(e.endpoint), formatMs(e.baselineP95), formatMs(e.currentP95), formatChange(e.change)]),
+      ),
+    );
+  }
   return out.join("\n") + "\n";
 }

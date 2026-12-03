@@ -230,20 +230,7 @@ export class Analyzer {
             max: all[all.length - 1]!,
           };
 
-    const slowest: EndpointLatency[] = [];
-    for (const [endpoint, acc] of this.endpoints) {
-      if (acc.durations.length < minRequests) continue;
-      const sorted = [...acc.durations].sort((a, b) => a - b);
-      slowest.push({
-        endpoint,
-        count: sorted.length,
-        p50: percentile(sorted, 50),
-        p95: percentile(sorted, 95),
-        max: sorted[sorted.length - 1]!,
-        errorRate: acc.errors / sorted.length,
-      });
-    }
-    slowest.sort((a, b) => b.p95 - a.p95 || b.count - a.count || a.endpoint.localeCompare(b.endpoint));
+    const slowest = this.endpointLatencies(minRequests);
 
     return {
       lines: this.lines,
@@ -265,6 +252,27 @@ export class Analyzer {
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),
     };
+  }
+
+  /**
+   * Latency for every endpoint with at least `minRequests` timed requests,
+   * slowest p95 first. Unlike `summary().slowest` this is not truncated.
+   */
+  endpointLatencies(minRequests = 1): EndpointLatency[] {
+    const result: EndpointLatency[] = [];
+    for (const [endpoint, acc] of this.endpoints) {
+      if (acc.durations.length < minRequests) continue;
+      const sorted = [...acc.durations].sort((a, b) => a - b);
+      result.push({
+        endpoint,
+        count: sorted.length,
+        p50: percentile(sorted, 50),
+        p95: percentile(sorted, 95),
+        max: sorted[sorted.length - 1]!,
+        errorRate: acc.errors / sorted.length,
+      });
+    }
+    return result.sort((a, b) => b.p95 - a.p95 || b.count - a.count || a.endpoint.localeCompare(b.endpoint));
   }
 
   private timeline(requested: number | undefined): Timeline | null {

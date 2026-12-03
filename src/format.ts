@@ -1,3 +1,4 @@
+import { comparisonRows, formatChange, type Comparison } from "./compare.js";
 import type { Ranked, Summary, Timeline } from "./stats.js";
 
 const UNITS = ["kB", "MB", "GB", "TB", "PB"];
@@ -35,7 +36,7 @@ export const int = (n: number) => n.toLocaleString("en-US");
 export const pct = (part: number, whole: number) =>
   whole === 0 ? "0.0%" : `${((part / whole) * 100).toFixed(1)}%`;
 
-function table(rows: string[][], alignRight: boolean[]): string[] {
+export function table(rows: string[][], alignRight: boolean[]): string[] {
   const widths = rows[0]!.map((_, col) => Math.max(...rows.map((r) => r[col]!.length)));
   return rows.map((row) =>
     "  " +
@@ -166,5 +167,32 @@ export function renderText(s: Summary): string {
     );
   }
 
+  return out.join("\n") + "\n";
+}
+
+/** Renders a baseline comparison as text tables. */
+export function renderComparisonText(c: Comparison): string {
+  const out = ["", `Compared with baseline (${int(c.baseline.requests)} requests)`];
+  out.push(
+    ...table(
+      [
+        ["metric", "baseline", "current", "change"],
+        ...comparisonRows(c).map((r) => [r.metric, r.baseline, r.current, r.change]),
+      ],
+      [false, true, true, true],
+    ),
+  );
+  if (c.endpoints.length > 0) {
+    out.push("", "Endpoint p95 vs baseline (largest increase first)");
+    out.push(
+      ...table(
+        [
+          ["baseline", "current", "change", "endpoint"],
+          ...c.endpoints.map((e) => [formatMs(e.baselineP95), formatMs(e.currentP95), formatChange(e.change), e.endpoint]),
+        ],
+        [true, true, true, false],
+      ),
+    );
+  }
   return out.join("\n") + "\n";
 }

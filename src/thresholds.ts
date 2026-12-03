@@ -1,3 +1,4 @@
+import { formatChange, relativeChange, type Comparison } from "./compare.js";
 import { formatMs, pct } from "./format.js";
 import type { Summary } from "./stats.js";
 
@@ -6,6 +7,8 @@ export interface Thresholds {
   maxErrorRate?: number;
   /** Highest acceptable overall p95 latency in milliseconds. */
   maxP95Ms?: number;
+  /** Highest acceptable relative growth of overall p95 vs the baseline (0.2 = +20%). */
+  maxP95Increase?: number;
 }
 
 export interface ThresholdResult {
@@ -32,7 +35,7 @@ export function parseDurationSpec(raw: string): number | null {
 }
 
 /** Compares a summary against the configured limits. */
-export function checkThresholds(s: Summary, t: Thresholds): ThresholdResult {
+export function checkThresholds(s: Summary, t: Thresholds, comparison: Comparison | null = null): ThresholdResult {
   const failures: string[] = [];
   const warnings: string[] = [];
 
@@ -51,6 +54,22 @@ export function checkThresholds(s: Summary, t: Thresholds): ThresholdResult {
       warnings.push("--max-p95 not checked: the log has no request durations");
     } else if (s.latency.p95 > t.maxP95Ms) {
       failures.push(`p95 latency ${formatMs(s.latency.p95)} exceeds --max-p95 ${formatMs(t.maxP95Ms)}`);
+    }
+  }
+
+  if (t.maxP95Increase !== undefined && comparison) {
+    const before = comparison.baseline.latency?.p95;
+    const after = comparison.current.latency?.p95;
+    if (before === undefined || after === undefined) {
+      warnings.push("--max-p95-increase not checked: the current or baseline log has no request durations");
+    } else {
+      const change = relativeChange(before, after);
+      if (change !== null && change > t.maxP95Increase) {
+        failures.push(
+          `p95 latency rose ${formatChange(change)} (${formatMs(before)} -> ${formatMs(after)}) ` +
+            `exceeding --max-p95-increase ${formatChange(t.maxP95Increase).replace("+", "")}`,
+        );
+      }
     }
   }
 

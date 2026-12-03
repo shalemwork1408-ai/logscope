@@ -12,8 +12,9 @@ import {
   type EntryTransform,
 } from "./analyze.js";
 import { isAutomated } from "./bots.js";
-import { renderText } from "./format.js";
-import { renderMarkdown } from "./markdown.js";
+import { compare, type Comparison } from "./compare.js";
+import { renderComparisonText, renderText } from "./format.js";
+import { renderComparisonMarkdown, renderMarkdown } from "./markdown.js";
 import { templatePath } from "./paths.js";
 import { Analyzer, parseInterval, type Summary } from "./stats.js";
 import { checkThresholds, parseDurationSpec, parsePercent, type Thresholds } from "./thresholds.js";
@@ -34,7 +35,7 @@ Options:
                           e.g. -x '^/healthz$' -x '^/static/'
   -B, --exclude-bots      skip crawlers, scripts, probes and requests
                           without a user agent
-  -g, --group-ids       group paths by route: /orders/42 -> /orders/:id
+  -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
       --max-error-rate <pct>
@@ -42,7 +43,12 @@ Options:
                           requests returned 5xx, e.g. 1 or 0.5%
       --max-p95 <time>    exit with code 3 if overall p95 latency is above
                           this, e.g. 800ms or 1.5s
-  -f, --format <fmt>     output format: text (default), json or markdown
+  -b, --baseline <file>   compare against an earlier log (repeatable); the
+                          same filters are applied to it
+      --max-p95-increase <pct>
+                          with --baseline: exit with code 3 if overall p95
+                          grew by more than this, e.g. 20%
+  -f, --format <fmt>      output format: text (default), json or markdown
       --json              same as --format json
   -h, --help              show this help
   -v, --version           show the version
@@ -74,11 +80,13 @@ function isoDate(name: string, raw: string | undefined): Date | undefined {
   return d;
 }
 
-const RENDERERS = {
-  text: renderText,
-  json: (s: Summary) => JSON.stringify(s, null, 2) + "\n",
-  markdown: renderMarkdown,
-} as const;
+type Renderer = (s: Summary, c: Comparison | null) => string;
+
+const RENDERERS: Record<"text" | "json" | "markdown", Renderer> = {
+  text: (s, c) => renderText(s) + (c ? renderComparisonText(c) : ""),
+  json: (s, c) => JSON.stringify(c ? { ...s, comparison: c } : s, null, 2) + "\n",
+  markdown: (s, c) => renderMarkdown(s) + (c ? renderComparisonMarkdown(c) : ""),
+};
 
 type Format = keyof typeof RENDERERS;
 
@@ -119,6 +127,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         interval: { type: "string", short: "i" },
         "max-error-rate": { type: "string" },
         "max-p95": { type: "string" },
+        baseline: { type: "string", short: "b", multiple: true },
+        "max-p95-increase": { type: "string" },
         format: { type: "string", short: "f" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -159,6 +169,20 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const ms = parseDurationSpec(values["max-p95"]);
       if (ms === null) throw new UsageError(`--max-p95 must look like 800ms or 1.5s, got "${values["max-p95"]}"`);
       thresholds.maxP95Ms = ms;
+    }
+    if (values.baseline?.includes("-")) {
+      throw new UsageError("--baseline must be a file; standard input is reserved for the current log");
+    }
+    if (values["max-p95-increase"] !== undefined) {
+      if (!values.baseline || values.baseline.length === 0) {
+        throw new UsageError("--max-p95-increase needs a --baseline log to compare against");
+      }
+      // Increases above 100% are legitimate limits, so parse without the 0..100 cap.
+      const m = /^(\d+(?:\.\d+)?)%?$/.exec(values["max-p95-increase"].trim());
+      if (!m) {
+        throw new UsageError(`--max-p95-increase must be a percentage such as 20 or 20%, got "${values["max-p95-increase"]}"`);
+      }
+      thresholds.maxP95Increase = Number(m[1]) / 100;
     }
     top = positiveInt("top", values.top, 10);
     minRequests = positiveInt("min-requests", values["min-requests"], 1);
@@ -202,22 +226,34 @@ export async function run(argv: string[], io: Io): Promise<number> {
     ? (entry) => ({ ...entry, path: templatePath(entry.path) })
     : undefined;
 
-  const analyzer = new Analyzer();
-  const files = positionals.length > 0 ? positionals : ["-"];
-  for (const file of files) {
-    const input = file === "-" ? io.stdin : openLog(file);
-    try {
-      await analyzeStream(input, analyzer, { filter, transform });
-    } catch (err) {
-      io.stderr(`logscope: ${file}: ${(err as Error).message}\n`);
-      return 1;
+  const load = async (files: string[]): Promise<Analyzer | null> => {
+    const analyzer = new Analyzer();
+    for (const file of files) {
+      const input = file === "-" ? io.stdin : openLog(file);
+      try {
+        await analyzeStream(input, analyzer, { filter, transform });
+      } catch (err) {
+        io.stderr(`logscope: ${file}: ${(err as Error).message}\n`);
+        return null;
+      }
     }
+    return analyzer;
+  };
+
+  const analyzer = await load(positionals.length > 0 ? positionals : ["-"]);
+  if (!analyzer) return 1;
+
+  let comparison: Comparison | null = null;
+  if (values.baseline && values.baseline.length > 0) {
+    const baseline = await load(values.baseline);
+    if (!baseline) return 1;
+    comparison = compare(baseline, analyzer, { top, minRequests });
   }
 
   const summary = analyzer.summary({ top, minRequests, intervalMinutes });
-  io.stdout(RENDERERS[format](summary));
+  io.stdout(RENDERERS[format](summary, comparison));
 
-  const { failures, warnings } = checkThresholds(summary, thresholds);
+  const { failures, warnings } = checkThresholds(summary, thresholds, comparison);
   for (const w of warnings) io.stderr(`logscope: warning: ${w}\n`);
   for (const f of failures) io.stderr(`logscope: threshold exceeded: ${f}\n`);
   return failures.length > 0 ? 3 : 0;
