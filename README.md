@@ -120,6 +120,7 @@ Slowest endpoints (by p95)
 | `-i, --interval <span>` | Timeline bucket size such as `5m`, `1h`, `1d` (default: chosen to fit about 60 rows) |
 | `--min-requests <n>` | Hide endpoints with fewer timed requests from the latency table (default 1) |
 | `--max-error-rate <pct>` | Exit with code 3 if the 5xx share is above this, e.g. `1`, `0.5%` |
+| `--max-4xx-rate <pct>` | Exit with code 3 if the 4xx share is above this, e.g. `5%` |
 | `--max-p95 <time>` | Exit with code 3 if overall p95 latency is above this, e.g. `800ms`, `1.5s` |
 | `--apdex <time>` | Report an Apdex score for this target response time, e.g. `500ms` |
 | `--min-apdex <score>` | With `--apdex`: exit with code 3 if the score is below this, e.g. `0.85` |
@@ -208,6 +209,15 @@ log lines, are counted as malformed.
   written even when the exit code is `3`.
 - `--group-ips` treats IPv4-mapped IPv6 addresses (`::ffff:192.0.2.1`) as IPv4 and leaves
   values that are not IP addresses unchanged.
+- "Top bots" names each automated client by the user-agent token that identified it
+  (`Googlebot`, `python-requests`, `kube-probe`...), with shares of all automated requests.
+- "Probes" counts requests that look like vulnerability scanning: dotfiles such as `/.env` and
+  `/.git/`, WordPress paths, admin panels such as `/phpmyadmin/`, `/cgi-bin/`, backup and
+  dump files (`.bak`, `.sql`) and path traversal (`../`, `%2e%2e%2f`). A match means someone
+  looked, not that it worked; check the status codes. The section is left out when nothing
+  matched, and JSON reports `probes: null`.
+- Scanners' 404s inflate the 4xx rate, so `--max-4xx-rate` is usually combined with
+  `--exclude-bots`.
 - Bot detection is a user-agent heuristic: it catches clients that identify themselves
   (crawlers, `curl`, `python-requests`, `kube-probe`, uptime monitors...) and treats a missing
   user agent as automated. Mobile app HTTP clients such as `okhttp` are not flagged. It is not
@@ -285,7 +295,8 @@ npm run typecheck
 | `src/paths.ts` | Route templating for `--group-ids` |
 | `src/network.ts` | IPv4/IPv6 network grouping for `--group-ips` |
 | `src/config.ts` | `--config` loading, validation and merging |
-| `src/bots.ts` | Automated-client heuristic |
+| `src/bots.ts` | Automated-client heuristic and bot names |
+| `src/probes.ts` | Vulnerability-scan path patterns |
 | `src/compare.ts` | Baseline comparison metrics and formatting |
 | `src/thresholds.ts` | `--max-*` and `--min-apdex` limit parsing and checks |
 | `src/format.ts`, `src/markdown.ts` | Text and Markdown renderers |
