@@ -174,6 +174,19 @@ test("timeline widens an interval that would create too many buckets", () => {
   assert.equal(t.buckets.reduce((n, b) => n + b.requests, 0), 2);
 });
 
+test("ranks paths by 4xx/5xx responses only", () => {
+  const a = new Analyzer();
+  a.add(entry({ path: "/ok", status: 200 }));
+  a.add(entry({ path: "/ok", status: 304 }));
+  a.add(entry({ path: "/missing", status: 404 }));
+  a.add(entry({ path: "/broken", status: 500 }));
+  a.add(entry({ path: "/broken", status: 503 }));
+  assert.deepEqual(a.summary().topErrorPaths, [
+    { key: "/broken", count: 2 },
+    { key: "/missing", count: 1 },
+  ]);
+});
+
 test("an empty analyzer produces an empty summary", () => {
   const s = new Analyzer().summary();
   assert.equal(s.lines, 0);

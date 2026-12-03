@@ -52,6 +52,8 @@ export interface Summary {
   topIps: Ranked[];
   /** Most common User-Agent strings; "-" when the line had none. */
   topUserAgents: Ranked[];
+  /** Paths ranked by how many 4xx/5xx responses they returned. */
+  topErrorPaths: Ranked[];
   /** Latency over every timed request; null when the log has no durations. */
   latency: LatencySummary | null;
   /** Endpoints with timing data, slowest p95 first. Empty if the log has no durations. */
@@ -141,6 +143,7 @@ export class Analyzer {
   private readonly paths = new Map<string, number>();
   private readonly ips = new Map<string, number>();
   private readonly agents = new Map<string, number>();
+  private readonly errorPaths = new Map<string, number>();
   /** Requests per minute since the epoch; coarser buckets are derived at summary time. */
   private readonly minutes = new Map<number, MinuteCount>();
   private readonly endpoints = new Map<string, EndpointAcc>();
@@ -157,6 +160,7 @@ export class Analyzer {
     bump(this.paths, entry.path);
     bump(this.ips, entry.ip);
     bump(this.agents, entry.userAgent ?? "-");
+    if (entry.status >= 400) bump(this.errorPaths, entry.path);
 
     const minute = Math.floor(entry.time.getTime() / 60_000);
     let slot = this.minutes.get(minute);
@@ -234,6 +238,7 @@ export class Analyzer {
       topPaths: rank(this.paths, top),
       topIps: rank(this.ips, top),
       topUserAgents: rank(this.agents, top),
+      topErrorPaths: rank(this.errorPaths, top),
       latency,
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),

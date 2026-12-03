@@ -115,6 +115,8 @@ export function renderText(s: Summary): string {
 
   out.push(...rankedSection("Status codes", "code", s.statusCodes, s.parsed));
   out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));
+  const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
+  out.push(...rankedSection("Top error paths (4xx/5xx; share of all errors)", "path", s.topErrorPaths, errorTotal));
   out.push(...rankedSection("Top clients", "ip", s.topIps, s.parsed));
   out.push(
     ...rankedSection(
