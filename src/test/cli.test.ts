@@ -229,6 +229,32 @@ test("names bots and reports security probes", async () => {
   assert.doesNotMatch((await exec([SAMPLE, "-B"])).out, /Probes:|Top bots/);
 });
 
+test("--since and --until accept spans relative to now", async () => {
+  // The sample runs from 09:00:01 to 09:06:32; pretend it is 09:10 now.
+  const now = () => new Date("2026-12-02T09:10:00Z");
+  const run5 = async (argv: string[]) => {
+    let out = "";
+    const code = await run(["--json", SAMPLE, ...argv], {
+      stdin: Readable.from([""]),
+      stdout: (t) => (out += t),
+      stderr: () => {},
+      now,
+    });
+    assert.equal(code, 0);
+    return JSON.parse(out) as Summary;
+  };
+  const recent = await run5(["--since", "5m"]);
+  assert.ok(recent.parsed > 0 && recent.parsed < 29);
+  assert.ok(recent.firstSeen! >= "2026-12-02T09:05:00.000Z");
+  const older = await run5(["--until", "5m"]);
+  assert.equal(older.parsed + recent.parsed, 29);
+  assert.equal((await run5(["--since", "1h"])).parsed, 29);
+  assert.equal((await run5(["--since", "1d", "--until", "2h"])).parsed, 0);
+  const bad = await exec([SAMPLE, "--since", "5 minutes"]);
+  assert.equal(bad.code, 2);
+  assert.match(bad.err, /--since must be an ISO 8601 time or a span such as 2h/);
+});
+
 test("reports response sizes and throughput", async () => {
   const s = await json([SAMPLE]);
   assert.deepEqual(s.throughput, { averageRps: 29 / 391, peakRps: 2, peakAt: "2026-12-02T09:00:02.000Z" });

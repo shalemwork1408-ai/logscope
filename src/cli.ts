@@ -34,8 +34,9 @@ Options:
                           options override it, repeatable ones add to it
   -n, --top <n>          rows per top-N list (default 10)
       --status <spec>     only count matching statuses, e.g. 5xx, 404, 4xx,503
-      --since <time>      only count requests at or after this ISO 8601 time
-      --until <time>      only count requests before this ISO 8601 time
+      --since <time>      only count requests at or after this time: ISO 8601,
+                          or a span before now such as 30m, 2h or 7d
+      --until <time>      only count requests before this time (same forms)
       --min-requests <n>  hide endpoints with fewer timed requests (default 1)
   -I, --include <regex>   only count requests whose path matches (repeatable;
                           a path matching any pattern is kept)
@@ -79,6 +80,8 @@ Exit codes: 0 ok, 1 a file could not be read or written, 2 invalid arguments,
 
 export interface Io {
   stdin: Readable;
+  /** Current time, for relative --since/--until values; defaults to the system clock. */
+  now?: () => Date;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -93,10 +96,16 @@ function positiveInt(name: string, raw: string | undefined, fallback: number): n
   return Number(raw);
 }
 
-function isoDate(name: string, raw: string | undefined): Date | undefined {
+/**
+ * Parses an ISO 8601 time, or a span such as 30m, 2h or 7d meaning that long
+ * before now.
+ */
+function timeArg(name: string, raw: string | undefined, now: () => Date): Date | undefined {
   if (raw === undefined) return undefined;
+  const ago = parseInterval(raw);
+  if (ago !== null) return new Date(now().getTime() - ago * 60_000);
   const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) throw new UsageError(`--${name} is not a valid date: "${raw}"`);
+  if (Number.isNaN(d.getTime())) throw new UsageError(`--${name} must be an ISO 8601 time or a span such as 2h, got "${raw}"`);
   return d;
 }
 
@@ -274,8 +283,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const method = values.method;
     if (method !== undefined) optional(() => methodFilter(method));
     if (values["exclude-bots"]) filters.push((entry) => !isAutomated(entry.userAgent));
-    const since = isoDate("since", values.since);
-    const until = isoDate("until", values.until);
+    const now = io.now ?? (() => new Date());
+    const since = timeArg("since", values.since, now);
+    const until = timeArg("until", values.until, now);
     if (since && until && since >= until) throw new UsageError("--since must be earlier than --until");
     if (since || until) filters.push(timeFilter(since, until));
     filter = combineFilters(filters);
