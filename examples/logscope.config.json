@@ -1,0 +1,8 @@
+{
+  "exclude": ["^/healthz$", "^/static/"],
+  "exclude-bots": true,
+  "group-ids": true,
+  "top": 5,
+  "max-error-rate": "15%",
+  "max-p95": "4s"
+}

@@ -15,6 +15,7 @@ import { isAutomated } from "./bots.js";
 import { compare, type Comparison } from "./compare.js";
 import { renderComparisonText, renderText } from "./format.js";
 import { renderComparisonMarkdown, renderMarkdown } from "./markdown.js";
+import { ConfigError, loadConfig, mergeConfig } from "./config.js";
 import { networkOf } from "./network.js";
 import { templatePath } from "./paths.js";
 import { Analyzer, parseInterval, type Summary } from "./stats.js";
@@ -27,7 +28,9 @@ Reads standard input when no file is given or when a file is "-".
 Files ending in .gz are decompressed on the fly.
 
 Options:
-  -n, --top <n>           rows per top-N list (default 10)
+  -c, --config <file>     read default options from a JSON file; command-line
+                          options override it, repeatable ones add to it
+  -n, --top <n>          rows per top-N list (default 10)
       --status <spec>     only count matching statuses, e.g. 5xx, 404, 4xx,503
       --since <time>      only count requests at or after this ISO 8601 time
       --until <time>      only count requests before this ISO 8601 time
@@ -107,6 +110,29 @@ function version(): string {
   return pkg.version;
 }
 
+/** Command-line options; --config files are validated against the same table. */
+const OPTIONS = {
+  config: { type: "string", short: "c" },
+  top: { type: "string", short: "n" },
+  status: { type: "string" },
+  since: { type: "string" },
+  until: { type: "string" },
+  "min-requests": { type: "string" },
+  exclude: { type: "string", short: "x", multiple: true },
+  "exclude-bots": { type: "boolean", short: "B" },
+  "group-ids": { type: "boolean", short: "g" },
+  "group-ips": { type: "boolean", short: "G" },
+  interval: { type: "string", short: "i" },
+  "max-error-rate": { type: "string" },
+  "max-p95": { type: "string" },
+  baseline: { type: "string", short: "b", multiple: true },
+  "max-p95-increase": { type: "string" },
+  format: { type: "string", short: "f" },
+  json: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean", short: "v" },
+} as const;
+
 /**
  * Runs the CLI and returns its exit code: 0 ok, 1 runtime error, 2 usage
  * error, 3 a --max-* threshold was exceeded.
@@ -114,36 +140,24 @@ function version(): string {
 export async function run(argv: string[], io: Io): Promise<number> {
   let parsed;
   try {
-    parsed = parseArgs({
-      args: argv,
-      allowPositionals: true,
-      options: {
-        top: { type: "string", short: "n" },
-        status: { type: "string" },
-        since: { type: "string" },
-        until: { type: "string" },
-        "min-requests": { type: "string" },
-        exclude: { type: "string", short: "x", multiple: true },
-        "exclude-bots": { type: "boolean", short: "B" },
-        "group-ids": { type: "boolean", short: "g" },
-        "group-ips": { type: "boolean", short: "G" },
-        interval: { type: "string", short: "i" },
-        "max-error-rate": { type: "string" },
-        "max-p95": { type: "string" },
-        baseline: { type: "string", short: "b", multiple: true },
-        "max-p95-increase": { type: "string" },
-        format: { type: "string", short: "f" },
-        json: { type: "boolean" },
-        help: { type: "boolean", short: "h" },
-        version: { type: "boolean", short: "v" },
-      },
-    });
+    parsed = parseArgs({ args: argv, allowPositionals: true, options: OPTIONS });
   } catch (err) {
     io.stderr(`logscope: ${(err as Error).message}\n\n${USAGE}`);
     return 2;
   }
 
-  const { values, positionals } = parsed;
+  const { positionals } = parsed;
+  let values = parsed.values;
+  if (values.config !== undefined) {
+    try {
+      const config = loadConfig(values.config, OPTIONS);
+      values = mergeConfig(values, config, OPTIONS) as typeof values;
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      io.stderr(`logscope: config ${values.config}: ${err.message}\n`);
+      return 2;
+    }
+  }
   if (values.help) {
     io.stdout(USAGE);
     return 0;
