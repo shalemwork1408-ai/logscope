@@ -108,8 +108,8 @@ Slowest endpoints (by p95)
 | `-c, --config <file>` | Read default options from a JSON file (see below) |
 | `-n, --top <n>` | Rows per top-N list (default 10) |
 | `--status <spec>` | Only count matching statuses: `5xx`, `404`, `4xx,503` |
-| `--since <time>` | Only count requests at or after this ISO 8601 time |
-| `--until <time>` | Only count requests before this ISO 8601 time |
+| `--since <time>` | Only count requests at or after this time: ISO 8601, or a span before now such as `30m`, `2h`, `7d` |
+| `--until <time>` | Only count requests before this time (same forms) |
 | `-I, --include <regex>` | Only count requests whose path matches; repeat to keep several patterns |
 | `-m, --method <list>` | Only count these HTTP methods, e.g. `POST` or `post,put,delete` |
 | `-x, --exclude <regex>` | Skip requests whose path matches; repeat for several patterns |
@@ -207,6 +207,12 @@ log lines, are counted as malformed.
   protocol field are counted as `-`.
 - With `--output`, warnings and threshold failures still go to stderr, and the report is
   written even when the exit code is `3`.
+- "Throughput" divides the request count by the time range in seconds (at least one) for the
+  average, and reports the busiest single second as the peak. Log timestamps have one-second
+  resolution, so shorter bursts cannot be seen.
+- Response sizes are the logged body bytes (`$body_bytes_sent` in nginx); `-` counts as 0.
+- Relative `--since`/`--until` values are measured from the current time, which suits live
+  logs: `logscope --since 15m /var/log/nginx/access.log`.
 - `--group-ips` treats IPv4-mapped IPv6 addresses (`::ffff:192.0.2.1`) as IPv4 and leaves
   values that are not IP addresses unchanged.
 - "Top bots" names each automated client by the user-agent token that identified it
