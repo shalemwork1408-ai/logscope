@@ -106,6 +106,7 @@ export function renderText(s: Summary): string {
 
   out.push(`Time range:  ${s.firstSeen} to ${s.lastSeen}`);
   out.push(`Transferred: ${formatBytes(s.totalBytes)}`);
+  out.push(`Clients:     ${int(s.uniqueClients)} unique`);
   out.push(`Automated:   ${int(s.automated)} requests (${pct(s.automated, s.parsed)}) from bots, scripts and probes`);
   if (s.latency) {
     const l = s.latency;
@@ -128,6 +129,7 @@ export function renderText(s: Summary): string {
   if (s.timeline && s.timeline.buckets.length > 1) out.push(...renderTimeline(s.timeline));
 
   out.push(...rankedSection("Status codes", "code", s.statusCodes, s.parsed));
+  out.push(...rankedSection("Methods", "method", s.methods, s.parsed));
   out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));
   const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
   out.push(...rankedSection("Top error paths (4xx/5xx; share of all errors)", "path", s.topErrorPaths, errorTotal));

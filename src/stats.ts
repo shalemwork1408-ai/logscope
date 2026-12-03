@@ -63,6 +63,10 @@ export interface Summary {
   statusCodes: Ranked[];
   topPaths: Ranked[];
   topIps: Ranked[];
+  /** Distinct client addresses (or networks, with --group-ips). */
+  uniqueClients: number;
+  /** Requests per HTTP method; "-" for non-HTTP noise. */
+  methods: Ranked[];
   /** Most common User-Agent strings; "-" when the line had none. */
   topUserAgents: Ranked[];
   /** Most common Referer values (query string removed); requests without one are not counted. */
@@ -212,6 +216,7 @@ export class Analyzer {
   private readonly codes = new Map<string, number>();
   private readonly paths = new Map<string, number>();
   private readonly ips = new Map<string, number>();
+  private readonly methods = new Map<string, number>();
   private readonly agents = new Map<string, number>();
   private readonly errorPaths = new Map<string, number>();
   private readonly referers = new Map<string, number>();
@@ -231,6 +236,7 @@ export class Analyzer {
     bump(this.codes, String(entry.status));
     bump(this.paths, entry.path);
     bump(this.ips, entry.ip);
+    bump(this.methods, entry.method);
     bump(this.agents, entry.userAgent ?? "-");
     if (entry.status >= 400) bump(this.errorPaths, entry.path);
     if (entry.referer) bump(this.referers, stripQuery(entry.referer));
@@ -327,6 +333,8 @@ export class Analyzer {
       statusCodes: rank(this.codes, top),
       topPaths: rank(this.paths, top),
       topIps: rank(this.ips, top),
+      uniqueClients: this.ips.size,
+      methods: rank(this.methods, top),
       topUserAgents: rank(this.agents, top),
       automated: this.automated,
       topErrorPaths: rank(this.errorPaths, top),

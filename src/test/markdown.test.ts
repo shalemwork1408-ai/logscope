@@ -29,7 +29,9 @@ test("code() escapes pipes and handles backticks", () => {
 test("--format markdown renders headings and GFM tables", async () => {
   const md = await output([SAMPLE, "--format", "markdown", "--top", "3"]);
   assert.match(md, /^# Access log report\n\n- \*\*Requests:\*\* 29 \(1 malformed line skipped\)\n/);
+  assert.match(md, /- \*\*Unique clients:\*\* 5\n/);
   assert.match(md, /- \*\*Automated clients:\*\* 7 \(24\.1%\)/);
+  assert.match(md, /## Methods\n\n\| Count \| Share \| Method \|\n\| ---: \| ---: \| --- \|\n\| 21 \| 72\.4% \| `GET` \|/);
   assert.match(md, /## Status classes\n\n\| Class \| Requests \| Share \|\n\| --- \| ---: \| ---: \|\n\| 2xx \| 18 \| 62\.1% \|/);
   assert.match(md, /## Traffic \(1m buckets, UTC\)/);
   assert.match(md, /\| `POST \/api\/checkout` \| 4 \| 2\.42 s \| 5\.00 s \| 5\.00 s \| 50\.0% \|/);

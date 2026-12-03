@@ -150,6 +150,22 @@ test("--method keeps only the listed HTTP methods", async () => {
   assert.equal((await json([SAMPLE, "-m", "GET, POST"])).parsed, 28);
 });
 
+test("reports HTTP methods and unique clients", async () => {
+  const s = await json([SAMPLE]);
+  assert.deepEqual(s.methods, [
+    { key: "GET", count: 21 },
+    { key: "POST", count: 7 },
+    { key: "-", count: 1 },
+  ]);
+  assert.equal(s.uniqueClients, 5);
+  assert.equal((await json([SAMPLE, "--group-ips"])).uniqueClients, 4);
+  // Unlike topIps, the unique count is not cut off by --top.
+  assert.equal((await json([SAMPLE, "--top", "1"])).uniqueClients, 5);
+  const { out } = await exec([SAMPLE]);
+  assert.match(out, /Clients: {5}5 unique/);
+  assert.match(out, /Methods\n {2}count {2}share {2}method\n {5}21 {2}72\.4% {2}GET\n/);
+});
+
 test("--exclude-bots drops automated clients", async () => {
   const s = await json([SAMPLE, "--exclude-bots"]);
   assert.equal(s.parsed, 22);

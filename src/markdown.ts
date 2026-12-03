@@ -55,6 +55,7 @@ export function renderMarkdown(s: Summary): string {
   out.push(`- **Requests:** ${int(s.parsed)}${skipped}`);
   out.push(`- **Time range:** ${s.firstSeen} to ${s.lastSeen}`);
   out.push(`- **Transferred:** ${formatBytes(s.totalBytes)}`);
+  out.push(`- **Unique clients:** ${int(s.uniqueClients)}`);
   out.push(`- **Automated clients:** ${int(s.automated)} (${pct(s.automated, s.parsed)})`);
   if (s.latency) {
     const l = s.latency;
@@ -93,6 +94,7 @@ export function renderMarkdown(s: Summary): string {
 
   const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
   out.push(...rankedSection("Status codes", "Code", s.statusCodes, s.parsed));
+  out.push(...rankedSection("Methods", "Method", s.methods, s.parsed));
   out.push(...rankedSection("Top paths", "Path", s.topPaths, s.parsed));
   out.push(...rankedSection("Top error paths", "Path", s.topErrorPaths, errorTotal));
   out.push(...rankedSection("Top paths by bytes sent", "Path", s.topPathsByBytes, s.totalBytes, "Bytes", formatBytes));

@@ -63,6 +63,7 @@ Running it on the bundled sample,
 24 requests (1 malformed line skipped)
 Time range:  2026-12-02T09:00:01.000Z to 2026-12-02T09:06:32.000Z
 Transferred: 97.5 kB
+Clients:     4 unique
 Automated:   4 requests (16.7%) from bots, scripts and probes
 Latency:     p50 46 ms, p95 3.00 s, p99 5.00 s, max 5.00 s (24 timed)
 
