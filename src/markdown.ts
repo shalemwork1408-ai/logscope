@@ -57,6 +57,10 @@ export function renderMarkdown(s: Summary): string {
   out.push(`- **Transferred:** ${formatBytes(s.totalBytes)}`);
   out.push(`- **Unique clients:** ${int(s.uniqueClients)}`);
   out.push(`- **Automated clients:** ${int(s.automated)} (${pct(s.automated, s.parsed)})`);
+  if (s.probes) {
+    const p = s.probes;
+    out.push(`- **Security probes:** ${int(p.requests)} requests from ${int(p.clients)} client${p.clients === 1 ? "" : "s"}`);
+  }
   if (s.latency) {
     const l = s.latency;
     out.push(
@@ -118,6 +122,11 @@ export function renderMarkdown(s: Summary): string {
   out.push(...rankedSection("Top user agents", "User agent", s.topUserAgents, s.parsed));
   out.push(...rankedSection("Top referrers", "Referrer", s.topReferers, s.parsed));
   out.push(...rankedSection("Top referring sites", "Site", s.topReferringSites, s.parsed));
+  out.push(...rankedSection("Top bots", "Bot", s.topBots, s.automated));
+  if (s.probes) {
+    out.push(...rankedSection("Top probed paths", "Path", s.probes.topPaths, s.probes.requests));
+    out.push(...rankedSection("Top probing clients", "IP", s.probes.topClients, s.probes.requests));
+  }
 
   if (s.slowest.length > 0) {
     out.push("", "## Slowest endpoints (by p95)", "");

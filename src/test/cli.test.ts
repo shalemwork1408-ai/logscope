@@ -200,6 +200,35 @@ test("multi-day logs get an hour-of-day profile in text and Markdown", async () 
   assert.doesNotMatch((await exec([SAMPLE])).out, /hour of day/);
 });
 
+test("names bots and reports security probes", async () => {
+  const s = await json([SAMPLE]);
+  assert.deepEqual(s.topBots, [
+    { key: "kube-probe", count: 3 },
+    { key: "python-requests", count: 3 },
+    { key: "(no user agent)", count: 1 },
+  ]);
+  assert.deepEqual(s.probes, {
+    requests: 2,
+    clients: 1,
+    topPaths: [
+      { key: "/.env", count: 1 },
+      { key: "/wp-login.php", count: 1 },
+    ],
+    topClients: [{ key: "203.0.113.77", count: 2 }],
+  });
+  const { out } = await exec([SAMPLE]);
+  assert.match(out, /Probes: {6}2 requests from 1 client scanning for known weaknesses\n/);
+  assert.match(out, /Top probed paths\n {2}count {2}share {2}path\n {6}1 {2}50\.0% {2}\/\.env\n/);
+  const md = (await exec([SAMPLE, "-f", "md"])).out;
+  assert.match(md, /- \*\*Security probes:\*\* 2 requests from 1 client\n/);
+  assert.match(md, /## Top bots\n/);
+  // Without bots there is nothing to name and nobody probing.
+  const clean = await json([SAMPLE, "--exclude-bots"]);
+  assert.deepEqual(clean.topBots, []);
+  assert.equal(clean.probes, null);
+  assert.doesNotMatch((await exec([SAMPLE, "-B"])).out, /Probes:|Top bots/);
+});
+
 test("--exclude-bots drops automated clients", async () => {
   const s = await json([SAMPLE, "--exclude-bots"]);
   assert.equal(s.parsed, 22);

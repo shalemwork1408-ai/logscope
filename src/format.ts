@@ -138,6 +138,10 @@ export function renderText(s: Summary): string {
   out.push(`Transferred: ${formatBytes(s.totalBytes)}`);
   out.push(`Clients:     ${int(s.uniqueClients)} unique`);
   out.push(`Automated:   ${int(s.automated)} requests (${pct(s.automated, s.parsed)}) from bots, scripts and probes`);
+  if (s.probes) {
+    const p = s.probes;
+    out.push(`Probes:      ${int(p.requests)} requests from ${int(p.clients)} client${p.clients === 1 ? "" : "s"} scanning for known weaknesses`);
+  }
   if (s.latency) {
     const l = s.latency;
     out.push(
@@ -187,6 +191,11 @@ export function renderText(s: Summary): string {
     ),
   );
   out.push(...rankedSection("Top referring sites", "site", s.topReferringSites, s.parsed));
+  out.push(...rankedSection("Top bots (share of automated requests)", "bot", s.topBots, s.automated));
+  if (s.probes) {
+    out.push(...rankedSection("Top probed paths", "path", s.probes.topPaths, s.probes.requests));
+    out.push(...rankedSection("Top probing clients", "ip", s.probes.topClients, s.probes.requests));
+  }
 
   if (s.slowest.length > 0) {
     out.push("", "Slowest endpoints (by p95)");

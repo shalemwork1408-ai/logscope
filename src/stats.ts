@@ -1,4 +1,5 @@
-import { isAutomated } from "./bots.js";
+import { botName } from "./bots.js";
+import { isProbe } from "./probes.js";
 import type { LogEntry } from "./parser.js";
 
 export interface Ranked {
@@ -66,6 +67,15 @@ export interface Apdex {
   frustrated: number;
 }
 
+/** Requests that look like vulnerability scanning (see isProbe). */
+export interface ProbeSummary {
+  requests: number;
+  /** Distinct clients that sent at least one probe. */
+  clients: number;
+  topPaths: Ranked[];
+  topClients: Ranked[];
+}
+
 export interface Summary {
   lines: number;
   parsed: number;
@@ -95,6 +105,10 @@ export interface Summary {
   topReferringSites: Ranked[];
   /** Requests from crawlers, scripts and probes (see isAutomated). */
   automated: number;
+  /** Automated clients by name, e.g. Googlebot or python-requests. */
+  topBots: Ranked[];
+  /** Vulnerability scanning; null when no request looked like a probe. */
+  probes: ProbeSummary | null;
   /** Paths ranked by how many 4xx/5xx responses they returned. */
   topErrorPaths: Ranked[];
   /** Latency over every timed request; null when the log has no durations. */
@@ -274,6 +288,10 @@ export class Analyzer {
   private readonly errorPaths = new Map<string, number>();
   private readonly referers = new Map<string, number>();
   private readonly pathBytes = new Map<string, number>();
+  private readonly bots = new Map<string, number>();
+  private readonly probePaths = new Map<string, number>();
+  private readonly probeClients = new Map<string, number>();
+  private probeRequests = 0;
   private readonly ipBytes = new Map<string, number>();
   private readonly refererHosts = new Map<string, number>();
   /** Requests per minute since the epoch; coarser buckets are derived at summary time. */
@@ -302,7 +320,16 @@ export class Analyzer {
     }
     this.pathBytes.set(entry.path, (this.pathBytes.get(entry.path) ?? 0) + entry.bytes);
     this.ipBytes.set(entry.ip, (this.ipBytes.get(entry.ip) ?? 0) + entry.bytes);
-    if (isAutomated(entry.userAgent)) this.automated++;
+    const bot = botName(entry.userAgent);
+    if (bot !== null) {
+      this.automated++;
+      bump(this.bots, bot);
+    }
+    if (isProbe(entry.path)) {
+      this.probeRequests++;
+      bump(this.probePaths, entry.path);
+      bump(this.probeClients, entry.ip);
+    }
 
     const minute = Math.floor(entry.time.getTime() / 60_000);
     let slot = this.minutes.get(minute);
@@ -405,6 +432,16 @@ export class Analyzer {
       protocols: rank(this.protocols, top),
       topUserAgents: rank(this.agents, top),
       automated: this.automated,
+      topBots: rank(this.bots, top),
+      probes:
+        this.probeRequests === 0
+          ? null
+          : {
+              requests: this.probeRequests,
+              clients: this.probeClients.size,
+              topPaths: rank(this.probePaths, top),
+              topClients: rank(this.probeClients, top),
+            },
       topErrorPaths: rank(this.errorPaths, top),
       topReferers: rank(this.referers, top),
       topPathsByBytes: rank(this.pathBytes, top).filter((r) => r.count > 0),

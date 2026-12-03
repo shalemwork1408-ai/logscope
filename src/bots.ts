@@ -25,3 +25,19 @@ export function isAutomated(userAgent: string | null): boolean {
   if (userAgent === null || userAgent.trim() === "") return true;
   return AUTOMATED.test(userAgent);
 }
+
+/**
+ * A short name for an automated client, taken from the user agent token that
+ * gave it away: "Googlebot", "python-requests", "kube-probe". Returns
+ * "(no user agent)" when there was none, and null for clients that do not
+ * look automated.
+ */
+export function botName(userAgent: string | null): string | null {
+  if (userAgent === null || userAgent.trim() === "") return "(no user agent)";
+  if (!AUTOMATED.test(userAgent)) return null;
+  // Product tokens look like "Name/1.2"; skip URLs such as "+http://www.google.com/bot.html".
+  const tokens = userAgent.split(/[\s;()]+/).filter((t) => t !== "" && !t.includes("://") && !t.startsWith("+"));
+  const match = tokens.find((t) => AUTOMATED.test(t + "/"));
+  const token = match ?? tokens[0] ?? userAgent;
+  return token.split("/")[0] || token;
+}
