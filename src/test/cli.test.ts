@@ -317,3 +317,28 @@ test("formatBytes and formatMs edge cases", () => {
   assert.equal(formatMs(1250), "1.25 s");
   assert.equal(formatMs(Number.NaN), "-");
 });
+
+test("--output writes the report to a file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "logscope-out-"));
+  try {
+    const file = join(dir, "report.md");
+    const { code, out } = await exec([SAMPLE, "-f", "md", "-o", file]);
+    assert.equal(code, 0);
+    assert.equal(out, "");
+    assert.match(readFileSync(file, "utf8"), /^# Access log report\n/);
+
+    // The report is still written when a threshold fails.
+    const failed = await exec([SAMPLE, "--max-error-rate", "1", "--output", file, "--json"]);
+    assert.equal(failed.code, 3);
+    assert.equal((JSON.parse(readFileSync(file, "utf8")) as Summary).parsed, 29);
+
+    // "-" means standard output.
+    assert.match((await exec([SAMPLE, "-o", "-"])).out, /^29 requests/);
+
+    const bad = await exec([SAMPLE, "-o", join(dir, "missing", "report.txt")]);
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /^logscope: cannot write .*report\.txt: /);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});

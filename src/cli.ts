@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { Readable } from "node:stream";
 import {
   analyzeStream,
@@ -66,10 +66,11 @@ Options:
                           grew by more than this, e.g. 20%
   -f, --format <fmt>      output format: text (default), json or markdown
       --json              same as --format json
+  -o, --output <file>     write the report to a file instead of standard output
   -h, --help              show this help
   -v, --version           show the version
 
-Exit codes: 0 ok, 1 a file could not be read, 2 invalid arguments,
+Exit codes: 0 ok, 1 a file could not be read or written, 2 invalid arguments,
 3 a --max-*/--min-* threshold was not met (the report is still printed).
 `;
 
@@ -145,6 +146,7 @@ const OPTIONS = {
   "max-p95-increase": { type: "string" },
   format: { type: "string", short: "f" },
   json: { type: "boolean" },
+  output: { type: "string", short: "o" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
 } as const;
@@ -314,7 +316,17 @@ export async function run(argv: string[], io: Io): Promise<number> {
   }
 
   const summary = analyzer.summary({ top, minRequests, intervalMinutes });
-  io.stdout(RENDERERS[format](summary, comparison));
+  const report = RENDERERS[format](summary, comparison);
+  if (values.output === undefined || values.output === "-") {
+    io.stdout(report);
+  } else {
+    try {
+      writeFileSync(values.output, report, "utf8");
+    } catch (err) {
+      io.stderr(`logscope: cannot write ${values.output}: ${(err as Error).message}\n`);
+      return 1;
+    }
+  }
 
   const { failures, warnings } = checkThresholds(summary, thresholds, comparison);
   for (const w of warnings) io.stderr(`logscope: warning: ${w}\n`);
