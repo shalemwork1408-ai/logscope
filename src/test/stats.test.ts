@@ -195,3 +195,27 @@ test("an empty analyzer produces an empty summary", () => {
   assert.deepEqual(s.slowest, []);
   assert.equal(s.timeline, null);
 });
+
+test("ranks referrers without query strings and skips missing ones", () => {
+  const a = new Analyzer();
+  a.add(entry({ referer: "https://a.example/search?q=1" }));
+  a.add(entry({ referer: "https://a.example/search?q=2" }));
+  a.add(entry({ referer: "https://b.example/#top" }));
+  a.add(entry({ referer: null }));
+  assert.deepEqual(a.summary().topReferers, [
+    { key: "https://a.example/search", count: 2 },
+    { key: "https://b.example/", count: 1 },
+  ]);
+});
+
+test("ranks paths by bytes sent and leaves out zero-byte paths", () => {
+  const a = new Analyzer();
+  a.add(entry({ path: "/big", bytes: 5000 }));
+  a.add(entry({ path: "/small", bytes: 10 }));
+  a.add(entry({ path: "/small", bytes: 15 }));
+  a.add(entry({ path: "/empty", bytes: 0 }));
+  assert.deepEqual(a.summary().topPathsByBytes, [
+    { key: "/big", count: 5000 },
+    { key: "/small", count: 25 },
+  ]);
+});

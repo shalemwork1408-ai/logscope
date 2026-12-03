@@ -44,6 +44,8 @@ test("summarizes the bundled example log", async () => {
   assert.deepEqual(s.topUserAgents[0], { key: "Mozilla/5.0 (Macintosh)", count: 8 });
 
   assert.equal(s.automated, 7);
+  assert.deepEqual(s.topReferers[0], { key: "https://shop.example/", count: 8 });
+  assert.deepEqual(s.topPathsByBytes[0], { key: "/static/app.js", count: 84211 });
   assert.deepEqual(s.topErrorPaths[0], { key: "/api/checkout", count: 2 });
   assert.equal(s.topErrorPaths.reduce((n, r) => n + r.count, 0), 8);
   assert.deepEqual(s.latency,{ count: 29, p50: 29, p95: 3002, p99: 5000, max: 5000 });
@@ -61,6 +63,8 @@ test("renders a readable text report", async () => {
   assert.match(out, /^29 requests \(1 malformed line skipped\)/);
   assert.match(out, /Status classes/);
   assert.match(out, /Top user agents/);
+  assert.match(out, /Top referrers\n.*\n\s+8\s+27\.6%\s+https:\/\/shop\.example\/\n/);
+  assert.match(out, /Top paths by bytes sent\n\s+bytes\s+share\s+path\n\s+84\.2 kB\s+43\.5%\s+\/static\/app\.js\n/);
   assert.match(out, /Top error paths \(4xx\/5xx; share of all errors\)\n.*\n\s+2\s+25\.0%\s+\/api\/checkout\n/);
   assert.match(out, /Latency: {5}p50 29 ms, p95 3\.00 s, p99 5\.00 s, max 5\.00 s \(29 timed\)/);
   assert.match(out, /Slowest endpoints \(by p95\)/);

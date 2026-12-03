@@ -19,16 +19,24 @@ function mdTable(header: string[], align: ("l" | "r")[], rows: string[][]): stri
   ];
 }
 
-function rankedSection(title: string, label: string, rows: Ranked[], total: number, max = 120): string[] {
+function rankedSection(
+  title: string,
+  label: string,
+  rows: Ranked[],
+  total: number,
+  valueLabel = "Count",
+  value: (n: number) => string = int,
+  max = 120,
+): string[] {
   if (rows.length === 0) return [];
   return [
     "",
     `## ${title}`,
     "",
     ...mdTable(
-      ["Count", "Share", label],
+      [valueLabel, "Share", label],
       ["r", "r", "l"],
-      rows.map((r) => [int(r.count), pct(r.count, total), code(truncate(r.key, max))]),
+      rows.map((r) => [value(r.count), pct(r.count, total), code(truncate(r.key, max))]),
     ),
   ];
 }
@@ -81,8 +89,10 @@ export function renderMarkdown(s: Summary): string {
   out.push(...rankedSection("Status codes", "Code", s.statusCodes, s.parsed));
   out.push(...rankedSection("Top paths", "Path", s.topPaths, s.parsed));
   out.push(...rankedSection("Top error paths", "Path", s.topErrorPaths, errorTotal));
+  out.push(...rankedSection("Top paths by bytes sent", "Path", s.topPathsByBytes, s.totalBytes, "Bytes", formatBytes));
   out.push(...rankedSection("Top clients", "IP", s.topIps, s.parsed));
   out.push(...rankedSection("Top user agents", "User agent", s.topUserAgents, s.parsed));
+  out.push(...rankedSection("Top referrers", "Referrer", s.topReferers, s.parsed));
 
   if (s.slowest.length > 0) {
     out.push("", "## Slowest endpoints (by p95)", "");

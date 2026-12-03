@@ -46,13 +46,20 @@ function table(rows: string[][], alignRight: boolean[]): string[] {
   );
 }
 
-function rankedSection(title: string, label: string, rows: Ranked[], total: number): string[] {
+function rankedSection(
+  title: string,
+  label: string,
+  rows: Ranked[],
+  total: number,
+  valueLabel = "count",
+  value: (n: number) => string = int,
+): string[] {
   if (rows.length === 0) return [];
   return [
     "",
     title,
     ...table(
-      [["count", "share", label], ...rows.map((r) => [int(r.count), pct(r.count, total), r.key])],
+      [[valueLabel, "share", label], ...rows.map((r) => [value(r.count), pct(r.count, total), r.key])],
       [true, true, false],
     ),
   ];
@@ -120,12 +127,21 @@ export function renderText(s: Summary): string {
   out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));
   const errorTotal = s.statusClasses["4xx"]! + s.statusClasses["5xx"]!;
   out.push(...rankedSection("Top error paths (4xx/5xx; share of all errors)", "path", s.topErrorPaths, errorTotal));
+  out.push(...rankedSection("Top paths by bytes sent", "path", s.topPathsByBytes, s.totalBytes, "bytes", formatBytes));
   out.push(...rankedSection("Top clients", "ip", s.topIps, s.parsed));
   out.push(
     ...rankedSection(
       "Top user agents",
       "user agent",
       s.topUserAgents.map((r) => ({ ...r, key: truncate(r.key, 80) })),
+      s.parsed,
+    ),
+  );
+  out.push(
+    ...rankedSection(
+      "Top referrers",
+      "referrer",
+      s.topReferers.map((r) => ({ ...r, key: truncate(r.key, 80) })),
       s.parsed,
     ),
   );

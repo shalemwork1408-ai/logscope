@@ -53,6 +53,10 @@ export interface Summary {
   topIps: Ranked[];
   /** Most common User-Agent strings; "-" when the line had none. */
   topUserAgents: Ranked[];
+  /** Most common Referer values (query string removed); requests without one are not counted. */
+  topReferers: Ranked[];
+  /** Paths ranked by response bytes sent; `count` holds the byte total. */
+  topPathsByBytes: Ranked[];
   /** Requests from crawlers, scripts and probes (see isAutomated). */
   automated: number;
   /** Paths ranked by how many 4xx/5xx responses they returned. */
@@ -124,6 +128,12 @@ export function rank(counts: Map<string, number>, limit: number): Ranked[] {
     .slice(0, limit);
 }
 
+/** Drops the query string and fragment from a URL, keeping scheme, host and path. */
+export function stripQuery(url: string): string {
+  const cut = url.search(/[?#]/);
+  return cut === -1 ? url : url.slice(0, cut);
+}
+
 function bump(map: Map<string, number>, key: string): void {
   map.set(key, (map.get(key) ?? 0) + 1);
 }
@@ -148,6 +158,8 @@ export class Analyzer {
   private readonly ips = new Map<string, number>();
   private readonly agents = new Map<string, number>();
   private readonly errorPaths = new Map<string, number>();
+  private readonly referers = new Map<string, number>();
+  private readonly pathBytes = new Map<string, number>();
   /** Requests per minute since the epoch; coarser buckets are derived at summary time. */
   private readonly minutes = new Map<number, MinuteCount>();
   private readonly endpoints = new Map<string, EndpointAcc>();
@@ -165,6 +177,8 @@ export class Analyzer {
     bump(this.ips, entry.ip);
     bump(this.agents, entry.userAgent ?? "-");
     if (entry.status >= 400) bump(this.errorPaths, entry.path);
+    if (entry.referer) bump(this.referers, stripQuery(entry.referer));
+    this.pathBytes.set(entry.path, (this.pathBytes.get(entry.path) ?? 0) + entry.bytes);
     if (isAutomated(entry.userAgent)) this.automated++;
 
     const minute = Math.floor(entry.time.getTime() / 60_000);
@@ -245,6 +259,8 @@ export class Analyzer {
       topUserAgents: rank(this.agents, top),
       automated: this.automated,
       topErrorPaths: rank(this.errorPaths, top),
+      topReferers: rank(this.referers, top),
+      topPathsByBytes: rank(this.pathBytes, top).filter((r) => r.count > 0),
       latency,
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),
