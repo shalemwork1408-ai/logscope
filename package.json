@@ -1,0 +1,33 @@
+{
+  "name": "logscope",
+  "version": "0.1.0",
+  "description": "Fast command-line analyzer for nginx/Apache access logs: status codes, top endpoints, top clients and latency percentiles.",
+  "type": "module",
+  "bin": {
+    "logscope": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "keywords": [
+    "nginx",
+    "apache",
+    "access-log",
+    "log-analysis",
+    "cli"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "typescript": "^5.4.0"
+  }
+}
