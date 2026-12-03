@@ -85,6 +85,19 @@ test("--status and time filters narrow the report", async () => {
   assert.deepEqual(window.topPaths, [{ key: "/healthz", count: 3 }]);
 });
 
+test("--group-ids merges requests to the same route", async () => {
+  const s = await json([SAMPLE, "--group-ids", "--top", "20"]);
+  const paths = new Map(s.topPaths.map((r) => [r.key, r.count]));
+  assert.equal(paths.get("/api/products/:id"), 2);
+  assert.equal(paths.get("/api/products/:id/reviews"), 2);
+  assert.equal(paths.get("/api/orders/:id"), 1);
+  assert.equal(paths.has("/api/products/42"), false);
+  assert.ok(s.slowest.some((e) => e.endpoint === "GET /api/products/:id" && e.count === 2));
+
+  const ungrouped = await json([SAMPLE, "--top", "20"]);
+  assert.ok(ungrouped.topPaths.some((r) => r.key === "/api/products/42"));
+});
+
 test("reports a missing file with exit code 1", async () => {
   const { code, err } = await exec(["does-not-exist.log"]);
   assert.equal(code, 1);

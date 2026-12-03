@@ -1,8 +1,17 @@
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import type { Readable } from "node:stream";
-import { analyzeStream, combineFilters, openLog, statusFilter, timeFilter, type EntryFilter } from "./analyze.js";
+import {
+  analyzeStream,
+  combineFilters,
+  openLog,
+  statusFilter,
+  timeFilter,
+  type EntryFilter,
+  type EntryTransform,
+} from "./analyze.js";
 import { renderText } from "./format.js";
+import { templatePath } from "./paths.js";
 import { Analyzer } from "./stats.js";
 
 export const USAGE = `Usage: logscope [options] [file ...]
@@ -17,7 +26,8 @@ Options:
       --since <time>      only count requests at or after this ISO 8601 time
       --until <time>      only count requests before this ISO 8601 time
       --min-requests <n>  hide endpoints with fewer timed requests (default 1)
-      --json              print the summary as JSON
+  -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
+      --json             print the summary as JSON
   -h, --help              show this help
   -v, --version           show the version
 `;
@@ -63,6 +73,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         since: { type: "string" },
         until: { type: "string" },
         "min-requests": { type: "string" },
+        "group-ids": { type: "boolean", short: "g" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
@@ -110,12 +121,16 @@ export async function run(argv: string[], io: Io): Promise<number> {
     throw err;
   }
 
+  const transform: EntryTransform | undefined = values["group-ids"]
+    ? (entry) => ({ ...entry, path: templatePath(entry.path) })
+    : undefined;
+
   const analyzer = new Analyzer();
   const files = positionals.length > 0 ? positionals : ["-"];
   for (const file of files) {
     const input = file === "-" ? io.stdin : openLog(file);
     try {
-      await analyzeStream(input, analyzer, filter);
+      await analyzeStream(input, analyzer, { filter, transform });
     } catch (err) {
       io.stderr(`logscope: ${file}: ${(err as Error).message}\n`);
       return 1;

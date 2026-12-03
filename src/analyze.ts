@@ -6,6 +6,14 @@ import { parseLine, type LogEntry } from "./parser.js";
 import type { Analyzer } from "./stats.js";
 
 export type EntryFilter = (entry: LogEntry) => boolean;
+export type EntryTransform = (entry: LogEntry) => LogEntry;
+
+export interface AnalyzeOptions {
+  /** Entries for which this returns false are skipped. Runs before `transform`. */
+  filter?: EntryFilter;
+  /** Rewrites each kept entry before it is counted (e.g. path templating). */
+  transform?: EntryTransform;
+}
 
 /** Opens a log file for reading, transparently gunzipping `*.gz` files. */
 export function openLog(path: string): Readable {
@@ -22,13 +30,14 @@ export function openLog(path: string): Readable {
 /**
  * Feeds every line of `input` into `analyzer`. Blank lines are ignored,
  * unparseable lines are counted as malformed, and entries rejected by
- * `filter` are skipped. Rejects if the stream errors (e.g. corrupt gzip).
+ * `options.filter` are skipped. Rejects if the stream errors (e.g. corrupt gzip).
  */
 export async function analyzeStream(
   input: Readable,
   analyzer: Analyzer,
-  filter?: EntryFilter,
+  options: AnalyzeOptions = {},
 ): Promise<void> {
+  const { filter, transform } = options;
   // readline does not forward input errors to its async iterator on every
   // supported Node version, so race the read loop against the error event.
   const failed = new Promise<never>((_, reject) => input.once("error", reject));
@@ -44,7 +53,7 @@ export async function analyzeStream(
         continue;
       }
       if (filter && !filter(entry)) continue;
-      analyzer.add(entry);
+      analyzer.add(transform ? transform(entry) : entry);
     }
   };
 
