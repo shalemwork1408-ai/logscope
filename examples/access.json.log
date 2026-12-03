@@ -1,0 +1,6 @@
+{"time":"2026-12-02T10:00:01+00:00","remote_addr":"198.51.100.23","request_method":"GET","request_uri":"/api/products?page=1","status":200,"body_bytes_sent":20480,"request_time":0.081,"http_referer":"https://shop.example/","http_user_agent":"Mozilla/5.0 (Macintosh)"}
+{"time":"2026-12-02T10:00:03+00:00","remote_addr":"198.51.100.23","request_method":"POST","request_uri":"/api/checkout","status":200,"body_bytes_sent":980,"request_time":1.204,"http_referer":"https://shop.example/cart","http_user_agent":"Mozilla/5.0 (Macintosh)"}
+{"time":"2026-12-02T10:00:09+00:00","remote_addr":"192.0.2.55","request_method":"POST","request_uri":"/api/checkout","status":"503","body_bytes_sent":"166","request_time":"4.010","http_referer":"","http_user_agent":"okhttp/4.12.0"}
+{"time":"2026-12-02T10:01:15+00:00","remote_addr":"10.0.0.5","request_method":"GET","request_uri":"/healthz","status":200,"body_bytes_sent":2,"request_time":0.001,"http_referer":"","http_user_agent":"kube-probe/1.31"}
+{"level":"info","msg":"worker started"}
+{"time":"2026-12-02T10:01:40+00:00","remote_addr":"203.0.113.77","request_method":"GET","request_uri":"/.env","status":404,"body_bytes_sent":153,"request_time":0.001,"http_referer":"","http_user_agent":"python-requests/2.32.3"}

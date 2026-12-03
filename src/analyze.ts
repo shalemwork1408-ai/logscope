@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { createGunzip } from "node:zlib";
 import type { Readable } from "node:stream";
+import { parseJsonLine } from "./jsonlog.js";
 import { parseLine, type LogEntry } from "./parser.js";
 import type { Analyzer } from "./stats.js";
 
@@ -47,7 +48,8 @@ export async function analyzeStream(
     const rl = createInterface({ input, crlfDelay: Infinity });
     for await (const line of rl) {
       if (line.trim() === "") continue;
-      const entry = parseLine(line);
+      // Structured (JSON) and classic text lines may be mixed in one file.
+      const entry = line.trimStart().startsWith("{") ? parseJsonLine(line) : parseLine(line);
       if (!entry) {
         analyzer.addMalformed();
         continue;
