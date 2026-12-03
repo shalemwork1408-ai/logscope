@@ -4,11 +4,13 @@
 
 A small, dependency-free command-line tool that turns nginx / Apache access logs into a quick
 health report: status code breakdown, traffic over time, overall and per-endpoint p50/p95/p99
-latency, busiest and most error-prone paths, top clients and user agents, and how much traffic
-comes from bots and scripts.
+latency, busiest, heaviest and most error-prone paths, top clients, user agents and referrers,
+and how much traffic comes from bots and scripts.
 
-Reports can be printed as text, JSON or Markdown, and `--max-error-rate` / `--max-p95` turn
-logscope into a pass/fail check for CI and deploy pipelines.
+It reads classic text logs and JSON-per-line logs (even mixed in one file), can compare a log
+against a baseline such as "the hour before the deploy", and prints text, JSON or Markdown.
+`--max-error-rate`, `--max-p95` and `--max-p95-increase` turn it into a pass/fail check for CI
+and deploy pipelines.
 
 It streams input line by line, so it works on multi-gigabyte logs and on `.gz` rotations
 without unpacking them first.
@@ -43,6 +45,9 @@ logscope access.log --exclude-bots --format markdown > report.md
 
 # fail a canary check if more than 1% of requests are 5xx or p95 is above 800 ms
 logscope canary.log --max-error-rate 1% --max-p95 800ms || echo "canary unhealthy"
+
+# what changed since the deploy? fail if p95 got more than 20% worse
+logscope after-deploy.log --baseline before-deploy.log --max-p95-increase 20%
 ```
 
 Running it on the bundled sample,
@@ -104,6 +109,8 @@ Slowest endpoints (by p95)
 | `--min-requests <n>` | Hide endpoints with fewer timed requests from the latency table (default 1) |
 | `--max-error-rate <pct>` | Exit with code 3 if the 5xx share is above this, e.g. `1`, `0.5%` |
 | `--max-p95 <time>` | Exit with code 3 if overall p95 latency is above this, e.g. `800ms`, `1.5s` |
+| `-b, --baseline <file>` | Compare against an earlier log (repeatable); the same filters apply to it |
+| `--max-p95-increase <pct>` | With `--baseline`: exit with code 3 if overall p95 grew by more than this, e.g. `20%` |
 | `-f, --format <fmt>` | `text` (default), `json` or `markdown` (`md`) |
 | `--json` | Shorthand for `--format json` |
 | `-h, --help` / `-v, --version` | Help and version |
@@ -131,7 +138,27 @@ LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-agent}i\" %D" time
 CustomLog logs/access_log timed
 ```
 
-Both units are detected automatically (a decimal point means seconds). Details worth knowing:
+Both units are detected automatically (a decimal point means seconds).
+
+### JSON logs
+
+Lines that start with `{` are read as JSON records, so nginx's `escape=json` format and logs
+shipped through a pipeline work without configuration:
+
+```nginx
+log_format json escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr",'
+  '"request_method":"$request_method","request_uri":"$request_uri","status":$status,'
+  '"body_bytes_sent":$body_bytes_sent,"request_time":$request_time,'
+  '"http_referer":"$http_referer","http_user_agent":"$http_user_agent"}';
+```
+
+Common alternative field names are recognised too (`timestamp`/`@timestamp`, `client_ip`,
+`method`, `path`/`url`, a combined `request` field, `status_code`, `bytes`, `user_agent`,
+`duration_ms`...). Times may be ISO 8601, CLF or epoch seconds/milliseconds, and numbers may
+be JSON strings. Records without a time, client address and valid status, such as application
+log lines, are counted as malformed.
+
+### Details worth knowing
 
 - Query strings are stripped, so `/search?q=a` and `/search?q=b` are grouped as `/search`.
 - Lines that cannot be parsed are counted as malformed and skipped, not treated as fatal.
@@ -150,6 +177,34 @@ Both units are detected automatically (a decimal point means seconds). Details w
 - If `--max-p95` is set but the log has no durations, logscope prints a warning and does not
   fail.
 
+## Comparing with a baseline
+
+`--baseline` reads one or more earlier logs, applies the same `--status`, `--exclude`,
+`--exclude-bots`, time and `--group-ids` options, and appends a comparison to the report.
+With `examples/access.json.log` as the baseline for `examples/access.log`:
+
+```text
+Compared with baseline (5 requests)
+  metric        baseline  current   change
+  requests             5       29  +480.0%
+  requests/min       3.0      4.5   +46.9%
+  5xx rate         20.0%    10.3%  -9.7 pp
+  4xx rate         20.0%    17.2%  -2.8 pp
+  p50 latency      81 ms    29 ms   -64.2%
+  p95 latency     4.01 s   3.00 s   -25.1%
+  p99 latency     4.01 s   5.00 s   +24.7%
+
+Endpoint p95 vs baseline (largest increase first)
+  baseline  current  change  endpoint
+    4.01 s   5.00 s  +24.7%  POST /api/checkout
+     81 ms    91 ms  +12.3%  GET /api/products
+```
+
+Error rates are compared in percentage points (pp) and everything else as a relative change.
+Requests per minute are measured over each log's own time span, so logs of different lengths
+can still be compared. Only endpoints timed in both logs appear in the endpoint table. In JSON
+output, the same data is under `comparison`.
+
 ## Development
 
 ```sh
@@ -160,11 +215,13 @@ npm run typecheck
 
 | Module | Responsibility |
 | --- | --- |
-| `src/parser.ts` | Parse one log line into a typed entry |
+| `src/parser.ts` | Parse one text (CLF) log line into a typed entry |
+| `src/jsonlog.ts` | Parse one JSON log line, with field-name aliases |
 | `src/stats.ts` | Streaming aggregation: counts, percentiles, timeline |
 | `src/analyze.ts` | File/stdin/gzip input and entry filters |
 | `src/paths.ts` | Route templating for `--group-ids` |
 | `src/bots.ts` | Automated-client heuristic |
+| `src/compare.ts` | Baseline comparison metrics and formatting |
 | `src/thresholds.ts` | `--max-*` limit parsing and checks |
 | `src/format.ts`, `src/markdown.ts` | Text and Markdown renderers |
 | `src/cli.ts`, `src/bin.ts` | Argument parsing and entry point |
