@@ -229,6 +229,16 @@ test("names bots and reports security probes", async () => {
   assert.doesNotMatch((await exec([SAMPLE, "-B"])).out, /Probes:|Top bots/);
 });
 
+test("reports response sizes and throughput", async () => {
+  const s = await json([SAMPLE]);
+  assert.deepEqual(s.throughput, { averageRps: 29 / 391, peakRps: 2, peakAt: "2026-12-02T09:00:02.000Z" });
+  assert.equal(s.responseBytes?.p50, 412);
+  const { out } = await exec([SAMPLE]);
+  assert.match(out, /\nTransferred: 193\.8 kB \(median 412 B, p95 20\.5 kB, max 84\.2 kB per response\)\n/);
+  assert.match(out, /\nThroughput: {2}0\.07 req\/s on average, peak 2 req\/s at 2026-12-02 09:00:02 UTC\n/);
+  assert.match((await exec([SAMPLE, "-f", "md"])).out, /- \*\*Throughput:\*\* 0\.07 req\/s on average/);
+});
+
 test("--exclude-bots drops automated clients", async () => {
   const s = await json([SAMPLE, "--exclude-bots"]);
   assert.equal(s.parsed, 22);

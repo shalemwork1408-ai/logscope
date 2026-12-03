@@ -76,6 +76,22 @@ export interface ProbeSummary {
   topClients: Ranked[];
 }
 
+export interface Throughput {
+  /** Requests per second averaged over the time range (at least one second). */
+  averageRps: number;
+  /** Most requests seen in any single second. */
+  peakRps: number;
+  /** Start of the first second that reached the peak, ISO 8601 UTC. */
+  peakAt: string;
+}
+
+/** Response body sizes in bytes. */
+export interface SizeSummary {
+  p50: number;
+  p95: number;
+  max: number;
+}
+
 export interface Summary {
   lines: number;
   parsed: number;
@@ -83,6 +99,10 @@ export interface Summary {
   firstSeen: string | null;
   lastSeen: string | null;
   totalBytes: number;
+  /** Response size percentiles; null when nothing was counted. */
+  responseBytes: SizeSummary | null;
+  /** Request rates; null when nothing was counted. */
+  throughput: Throughput | null;
   statusClasses: Record<string, number>;
   statusCodes: Ranked[];
   topPaths: Ranked[];
@@ -296,6 +316,9 @@ export class Analyzer {
   private readonly refererHosts = new Map<string, number>();
   /** Requests per minute since the epoch; coarser buckets are derived at summary time. */
   private readonly minutes = new Map<number, MinuteCount>();
+  /** Requests per second since the epoch, for the peak rate. */
+  private readonly seconds = new Map<number, number>();
+  private readonly sizes: number[] = [];
   private readonly endpoints = new Map<string, EndpointAcc>();
 
   add(entry: LogEntry): void {
@@ -330,6 +353,10 @@ export class Analyzer {
       bump(this.probePaths, entry.path);
       bump(this.probeClients, entry.ip);
     }
+
+    const second = Math.floor(entry.time.getTime() / 1000);
+    this.seconds.set(second, (this.seconds.get(second) ?? 0) + 1);
+    this.sizes.push(entry.bytes);
 
     const minute = Math.floor(entry.time.getTime() / 60_000);
     let slot = this.minutes.get(minute);
@@ -423,6 +450,8 @@ export class Analyzer {
       firstSeen: this.first?.toISOString() ?? null,
       lastSeen: this.last?.toISOString() ?? null,
       totalBytes: this.totalBytes,
+      responseBytes: this.responseBytes(),
+      throughput: this.throughput(),
       statusClasses,
       statusCodes: rank(this.codes, top),
       topPaths: rank(this.paths, top),
@@ -488,6 +517,30 @@ export class Analyzer {
       satisfied,
       tolerating,
       frustrated,
+    };
+  }
+
+  private responseBytes(): SizeSummary | null {
+    if (this.sizes.length === 0) return null;
+    const sorted = [...this.sizes].sort((a, b) => a - b);
+    return { p50: percentile(sorted, 50), p95: percentile(sorted, 95), max: sorted[sorted.length - 1]! };
+  }
+
+  private throughput(): Throughput | null {
+    if (!this.first || !this.last) return null;
+    let peakRps = 0;
+    let peakSecond = 0;
+    for (const [second, n] of this.seconds) {
+      if (n > peakRps || (n === peakRps && second < peakSecond)) {
+        peakRps = n;
+        peakSecond = second;
+      }
+    }
+    const spanSeconds = Math.max(1, (this.last.getTime() - this.first.getTime()) / 1000);
+    return {
+      averageRps: this.parsed / spanSeconds,
+      peakRps,
+      peakAt: new Date(peakSecond * 1000).toISOString(),
     };
   }
 

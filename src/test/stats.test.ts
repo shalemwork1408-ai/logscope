@@ -363,3 +363,31 @@ test("protocols are counted per version", () => {
     { key: "HTTP/1.1", count: 1 },
   ]);
 });
+
+test("throughput reports the average and the busiest second", () => {
+  const a = new Analyzer();
+  const at = (iso: string) => a.add(entry({ time: new Date(iso) }));
+  at("2026-01-01T00:00:00Z");
+  at("2026-01-01T00:00:05Z");
+  at("2026-01-01T00:00:05Z");
+  at("2026-01-01T00:00:07Z");
+  at("2026-01-01T00:00:07Z");
+  at("2026-01-01T00:00:10Z");
+  assert.deepEqual(a.summary().throughput, {
+    averageRps: 6 / 10,
+    peakRps: 2,
+    // Ties go to the earliest second.
+    peakAt: "2026-01-01T00:00:05.000Z",
+  });
+  const single = new Analyzer();
+  single.add(entry());
+  assert.equal(single.summary().throughput?.averageRps, 1);
+  assert.equal(new Analyzer().summary().throughput, null);
+});
+
+test("responseBytes gives size percentiles", () => {
+  const a = new Analyzer();
+  for (const bytes of [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 10_000]) a.add(entry({ bytes }));
+  assert.deepEqual(a.summary().responseBytes, { p50: 500, p95: 10_000, max: 10_000 });
+  assert.equal(new Analyzer().summary().responseBytes, null);
+});

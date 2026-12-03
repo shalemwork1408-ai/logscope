@@ -1,5 +1,5 @@
 import { comparisonRows, formatChange, type Comparison } from "./compare.js";
-import type { Apdex, Ranked, Summary, Timeline } from "./stats.js";
+import type { Apdex, Ranked, Summary, Throughput, Timeline } from "./stats.js";
 
 const UNITS = ["kB", "MB", "GB", "TB", "PB"];
 
@@ -38,6 +38,29 @@ export function describeApdex(a: Apdex): string {
   return (
     `${formatApdex(a.score)} (T = ${formatMs(a.thresholdMs)}: ${int(a.satisfied)} satisfied, ` +
     `${int(a.tolerating)} tolerating, ${int(a.frustrated)} frustrated)`
+  );
+}
+
+/** "0.074" -> "0.07", "12.5" -> "12.5", "1500" -> "1,500". */
+export function formatRate(rps: number): string {
+  if (rps < 10) return rps.toFixed(2);
+  if (rps < 100) return rps.toFixed(1);
+  return int(Math.round(rps));
+}
+
+/** "190.8 kB (median 1.2 kB, p95 50.0 kB, max 80.0 kB per response)" */
+export function describeTransfer(s: Summary): string {
+  const total = formatBytes(s.totalBytes);
+  const r = s.responseBytes;
+  if (!r) return total;
+  return `${total} (median ${formatBytes(r.p50)}, p95 ${formatBytes(r.p95)}, max ${formatBytes(r.max)} per response)`;
+}
+
+/** "0.07 req/s on average, peak 3 req/s at 2026-12-02 09:00:01 UTC" */
+export function describeThroughput(t: Throughput): string {
+  return (
+    `${formatRate(t.averageRps)} req/s on average, peak ${int(t.peakRps)} req/s at ` +
+    `${t.peakAt.slice(0, 19).replace("T", " ")} UTC`
   );
 }
 
@@ -135,7 +158,8 @@ export function renderText(s: Summary): string {
   if (s.parsed === 0) return out.join("\n") + "\n";
 
   out.push(`Time range:  ${s.firstSeen} to ${s.lastSeen}`);
-  out.push(`Transferred: ${formatBytes(s.totalBytes)}`);
+  out.push(`Transferred: ${describeTransfer(s)}`);
+  if (s.throughput) out.push(`Throughput:  ${describeThroughput(s.throughput)}`);
   out.push(`Clients:     ${int(s.uniqueClients)} unique`);
   out.push(`Automated:   ${int(s.automated)} requests (${pct(s.automated, s.parsed)}) from bots, scripts and probes`);
   if (s.probes) {

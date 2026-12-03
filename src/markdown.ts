@@ -1,4 +1,4 @@
-import { describeApdex, formatBytes, formatInterval, formatMs, int, pct, truncate } from "./format.js";
+import { describeApdex, describeThroughput, describeTransfer, formatBytes, formatInterval, formatMs, int, pct, truncate } from "./format.js";
 import { comparisonRows, formatChange, type Comparison } from "./compare.js";
 import type { Ranked, Summary } from "./stats.js";
 
@@ -54,7 +54,8 @@ export function renderMarkdown(s: Summary): string {
 
   out.push(`- **Requests:** ${int(s.parsed)}${skipped}`);
   out.push(`- **Time range:** ${s.firstSeen} to ${s.lastSeen}`);
-  out.push(`- **Transferred:** ${formatBytes(s.totalBytes)}`);
+  out.push(`- **Transferred:** ${describeTransfer(s)}`);
+  if (s.throughput) out.push(`- **Throughput:** ${describeThroughput(s.throughput)}`);
   out.push(`- **Unique clients:** ${int(s.uniqueClients)}`);
   out.push(`- **Automated clients:** ${int(s.automated)} (${pct(s.automated, s.parsed)})`);
   if (s.probes) {
