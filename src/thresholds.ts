@@ -5,6 +5,8 @@ import type { Summary } from "./stats.js";
 export interface Thresholds {
   /** Highest acceptable share of 5xx responses, as a fraction (0.01 = 1%). */
   maxErrorRate?: number;
+  /** Highest acceptable share of 4xx responses, as a fraction. */
+  maxClientErrorRate?: number;
   /** Highest acceptable overall p95 latency in milliseconds. */
   maxP95Ms?: number;
   /** Highest acceptable relative growth of overall p95 vs the baseline (0.2 = +20%). */
@@ -53,6 +55,16 @@ export function checkThresholds(s: Summary, t: Thresholds, comparison: Compariso
     if (rate > t.maxErrorRate) {
       failures.push(
         `5xx rate ${pct(errors, s.parsed)} (${errors} of ${s.parsed}) exceeds --max-error-rate ${pct(t.maxErrorRate, 1)}`,
+      );
+    }
+  }
+
+  if (t.maxClientErrorRate !== undefined) {
+    const errors = s.statusClasses["4xx"] ?? 0;
+    const rate = s.parsed === 0 ? 0 : errors / s.parsed;
+    if (rate > t.maxClientErrorRate) {
+      failures.push(
+        `4xx rate ${pct(errors, s.parsed)} (${errors} of ${s.parsed}) exceeds --max-4xx-rate ${pct(t.maxClientErrorRate, 1)}`,
       );
     }
   }

@@ -53,6 +53,9 @@ Options:
       --max-error-rate <pct>
                           exit with code 3 if more than this share of
                           requests returned 5xx, e.g. 1 or 0.5%
+      --max-4xx-rate <pct>
+                          the same for 4xx responses, e.g. 5%; consider
+                          --exclude-bots so scanners do not count
       --max-p95 <time>    exit with code 3 if overall p95 latency is above
                           this, e.g. 800ms or 1.5s
       --apdex <time>      report an Apdex score for this target response
@@ -139,6 +142,7 @@ const OPTIONS = {
   "group-ips": { type: "boolean", short: "G" },
   interval: { type: "string", short: "i" },
   "max-error-rate": { type: "string" },
+  "max-4xx-rate": { type: "string" },
   "max-p95": { type: "string" },
   apdex: { type: "string" },
   "min-apdex": { type: "string" },
@@ -201,6 +205,13 @@ export async function run(argv: string[], io: Io): Promise<number> {
         throw new UsageError(`--max-error-rate must be a percentage from 0 to 100, got "${values["max-error-rate"]}"`);
       }
       thresholds.maxErrorRate = rate;
+    }
+    if (values["max-4xx-rate"] !== undefined) {
+      const rate = parsePercent(values["max-4xx-rate"]);
+      if (rate === null) {
+        throw new UsageError(`--max-4xx-rate must be a percentage from 0 to 100, got "${values["max-4xx-rate"]}"`);
+      }
+      thresholds.maxClientErrorRate = rate;
     }
     if (values["max-p95"] !== undefined) {
       const ms = parseDurationSpec(values["max-p95"]);

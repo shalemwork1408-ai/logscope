@@ -101,3 +101,13 @@ test("invalid --apdex options exit with code 2", async () => {
     assert.match(err, /^logscope: /);
   }
 });
+
+test("--max-4xx-rate gates on client errors", async () => {
+  const failed = await exec([SAMPLE, "--max-4xx-rate", "15"]);
+  assert.equal(failed.code, 3);
+  assert.match(failed.err, /threshold exceeded: 4xx rate 17\.2% \(5 of 29\) exceeds --max-4xx-rate 15\.0%/);
+  assert.equal((await exec([SAMPLE, "--max-4xx-rate", "20%"])).code, 0);
+  // Scanners' 404s are a common cause; dropping bots brings the rate down to 1 of 22.
+  assert.equal((await exec([SAMPLE, "--max-4xx-rate", "15", "--exclude-bots"])).code, 0);
+  assert.equal((await exec([SAMPLE, "--max-4xx-rate", "150"])).code, 2);
+});
