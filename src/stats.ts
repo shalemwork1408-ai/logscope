@@ -30,6 +30,15 @@ export interface Timeline {
   buckets: TimeBucket[];
 }
 
+export interface LatencySummary {
+  /** Number of requests that carried a duration. */
+  count: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+}
+
 export interface Summary {
   lines: number;
   parsed: number;
@@ -43,6 +52,8 @@ export interface Summary {
   topIps: Ranked[];
   /** Most common User-Agent strings; "-" when the line had none. */
   topUserAgents: Ranked[];
+  /** Latency over every timed request; null when the log has no durations. */
+  latency: LatencySummary | null;
   /** Endpoints with timing data, slowest p95 first. Empty if the log has no durations. */
   slowest: EndpointLatency[];
   /** Requests over time; null when nothing was counted. */
@@ -182,6 +193,20 @@ export class Analyzer {
       statusClasses[cls] = this.classes.get(cls) ?? 0;
     }
 
+    const all: number[] = [];
+    for (const acc of this.endpoints.values()) all.push(...acc.durations);
+    all.sort((a, b) => a - b);
+    const latency: LatencySummary | null =
+      all.length === 0
+        ? null
+        : {
+            count: all.length,
+            p50: percentile(all, 50),
+            p95: percentile(all, 95),
+            p99: percentile(all, 99),
+            max: all[all.length - 1]!,
+          };
+
     const slowest: EndpointLatency[] = [];
     for (const [endpoint, acc] of this.endpoints) {
       if (acc.durations.length < minRequests) continue;
@@ -209,6 +234,7 @@ export class Analyzer {
       topPaths: rank(this.paths, top),
       topIps: rank(this.ips, top),
       topUserAgents: rank(this.agents, top),
+      latency,
       slowest: slowest.slice(0, top),
       timeline: this.timeline(options.intervalMinutes),
     };

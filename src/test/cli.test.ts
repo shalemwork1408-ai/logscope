@@ -43,6 +43,8 @@ test("summarizes the bundled example log", async () => {
   assert.deepEqual(s.topIps[0], { key: "198.51.100.23", count: 8 });
   assert.deepEqual(s.topUserAgents[0], { key: "Mozilla/5.0 (Macintosh)", count: 8 });
 
+  assert.deepEqual(s.latency, { count: 29, p50: 29, p95: 3002, p99: 5000, max: 5000 });
+
   const checkout = s.slowest[0]!;
   assert.equal(checkout.endpoint, "POST /api/checkout");
   assert.equal(checkout.count, 4);
@@ -56,6 +58,7 @@ test("renders a readable text report", async () => {
   assert.match(out, /^29 requests \(1 malformed line skipped\)/);
   assert.match(out, /Status classes/);
   assert.match(out, /Top user agents/);
+  assert.match(out, /Latency: {5}p50 29 ms, p95 3\.00 s, p99 5\.00 s, max 5\.00 s \(29 timed\)/);
   assert.match(out, /Slowest endpoints \(by p95\)/);
   assert.match(out, /5\.00 s .*POST \/api\/checkout/);
 });

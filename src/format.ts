@@ -93,6 +93,13 @@ export function renderText(s: Summary): string {
 
   out.push(`Time range:  ${s.firstSeen} to ${s.lastSeen}`);
   out.push(`Transferred: ${formatBytes(s.totalBytes)}`);
+  if (s.latency) {
+    const l = s.latency;
+    out.push(
+      `Latency:     p50 ${formatMs(l.p50)}, p95 ${formatMs(l.p95)}, p99 ${formatMs(l.p99)}, ` +
+        `max ${formatMs(l.max)} (${int(l.count)} timed)`,
+    );
+  }
 
   out.push("", "Status classes");
   out.push(

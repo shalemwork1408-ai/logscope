@@ -66,6 +66,8 @@ test("parseDuration understands nginx seconds and Apache microseconds", () => {
   assert.equal(parseDuration("-"), null);
   assert.equal(parseDuration(undefined), null);
   assert.equal(parseDuration("fast"), null);
+  assert.equal(parseDuration("0.029"), 29);
+  assert.equal(parseDuration("1234"), 1.234);
 });
 
 test("normalizePath drops query strings and fragments", () => {

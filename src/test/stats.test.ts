@@ -84,6 +84,19 @@ test("slowest endpoints are ordered by p95 and include error rate", () => {
   assert.equal(slow.errorRate, 0.5);
 });
 
+test("overall latency covers every timed request across endpoints", () => {
+  const a = new Analyzer();
+  for (let i = 1; i <= 100; i++) a.add(entry({ path: i % 2 ? "/a" : "/b", durationMs: i }));
+  a.add(entry({ path: "/untimed" }));
+  assert.deepEqual(a.summary({ minRequests: 1000 }).latency, { count: 100, p50: 50, p95: 95, p99: 99, max: 100 });
+});
+
+test("overall latency is null without durations", () => {
+  const a = new Analyzer();
+  a.add(entry());
+  assert.equal(a.summary().latency, null);
+});
+
 test("minRequests hides endpoints with too few samples", () => {
   const a = new Analyzer();
   a.add(entry({ path: "/once", durationMs: 5000 }));

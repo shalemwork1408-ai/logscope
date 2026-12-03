@@ -54,7 +54,9 @@ export function parseDuration(raw: string | undefined): number | null {
   if (raw === undefined || raw === "-") return null;
   if (!/^\d+(\.\d+)?$/.test(raw)) return null;
   const n = Number(raw);
-  return raw.includes(".") ? n * 1000 : n / 1000;
+  const ms = raw.includes(".") ? n * 1000 : n / 1000;
+  // Round to whole microseconds to drop float noise (0.029 * 1000 = 29.000000000000004).
+  return Math.round(ms * 1000) / 1000;
 }
 
 function unescape(field: string | undefined): string | null {

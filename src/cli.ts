@@ -32,7 +32,7 @@ Options:
   -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
-      --json             print the summary as JSON
+      --json              print the summary as JSON
   -h, --help              show this help
   -v, --version           show the version
 `;
