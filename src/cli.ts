@@ -15,6 +15,7 @@ import { isAutomated } from "./bots.js";
 import { compare, type Comparison } from "./compare.js";
 import { renderComparisonText, renderText } from "./format.js";
 import { renderComparisonMarkdown, renderMarkdown } from "./markdown.js";
+import { networkOf } from "./network.js";
 import { templatePath } from "./paths.js";
 import { Analyzer, parseInterval, type Summary } from "./stats.js";
 import { checkThresholds, parseDurationSpec, parsePercent, type Thresholds } from "./thresholds.js";
@@ -36,6 +37,7 @@ Options:
   -B, --exclude-bots      skip crawlers, scripts, probes and requests
                           without a user agent
   -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
+  -G, --group-ips         group clients by network: IPv4 /24, IPv6 /64
   -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
                           (default: chosen to fit about 60 rows)
       --max-error-rate <pct>
@@ -124,6 +126,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         exclude: { type: "string", short: "x", multiple: true },
         "exclude-bots": { type: "boolean", short: "B" },
         "group-ids": { type: "boolean", short: "g" },
+        "group-ips": { type: "boolean", short: "G" },
         interval: { type: "string", short: "i" },
         "max-error-rate": { type: "string" },
         "max-p95": { type: "string" },
@@ -222,9 +225,16 @@ export async function run(argv: string[], io: Io): Promise<number> {
     throw err;
   }
 
-  const transform: EntryTransform | undefined = values["group-ids"]
-    ? (entry) => ({ ...entry, path: templatePath(entry.path) })
-    : undefined;
+  const groupIds = values["group-ids"] === true;
+  const groupIps = values["group-ips"] === true;
+  const transform: EntryTransform | undefined =
+    groupIds || groupIps
+      ? (entry) => ({
+          ...entry,
+          path: groupIds ? templatePath(entry.path) : entry.path,
+          ip: groupIps ? networkOf(entry.ip) : entry.ip,
+        })
+      : undefined;
 
   const load = async (files: string[]): Promise<Analyzer | null> => {
     const analyzer = new Analyzer({ slowRequests: top });
