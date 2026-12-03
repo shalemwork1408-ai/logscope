@@ -114,6 +114,30 @@ test("--exclude runs before --group-ids", async () => {
   assert.equal(s.topPaths.find((r) => r.key === "/api/products/:id")?.count, 1);
 });
 
+test("traffic timeline in JSON and text output", async () => {
+  const auto = await json([SAMPLE]);
+  assert.equal(auto.timeline?.intervalMinutes, 1);
+  assert.deepEqual(
+    auto.timeline?.buckets.map((b) => b.requests),
+    [8, 4, 4, 3, 3, 2, 5],
+  );
+  assert.equal(auto.timeline?.buckets[1]?.errors, 1);
+
+  const five = await json([SAMPLE, "--interval", "5m"]);
+  assert.deepEqual(
+    five.timeline?.buckets.map((b) => [b.start, b.requests, b.errors]),
+    [
+      ["2026-12-02T09:00:00.000Z", 22, 2],
+      ["2026-12-02T09:05:00.000Z", 7, 1],
+    ],
+  );
+
+  const { out } = await exec([SAMPLE]);
+  assert.match(out, /Traffic \(1m buckets, UTC; peak 8 at 2026-12-02 09:00\)/);
+  assert.match(out, /2026-12-02 09:00  #{40}  8\n/);
+  assert.match(out, /2026-12-02 09:01  #{20} {20}  4  \(1 5xx\)\n/);
+});
+
 test("reports a missing file with exit code 1", async () => {
   const { code, err } = await exec(["does-not-exist.log"]);
   assert.equal(code, 1);
@@ -139,6 +163,7 @@ test("rejects invalid options with exit code 2", async () => {
     ["--top", "abc"],
     ["--status", "200x"],
     ["--exclude", "(unclosed"],
+    ["--interval", "90s"],
     ["--since", "yesterday-ish"],
     ["--since", "2026-02-01", "--until", "2026-01-01"],
     ["--no-such-flag"],

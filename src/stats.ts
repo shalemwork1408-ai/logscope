@@ -15,6 +15,21 @@ export interface EndpointLatency {
   errorRate: number;
 }
 
+export interface TimeBucket {
+  /** Bucket start as an ISO 8601 UTC timestamp. */
+  start: string;
+  requests: number;
+  /** 5xx responses in this bucket. */
+  errors: number;
+}
+
+export interface Timeline {
+  /** Bucket width actually used, in minutes. */
+  intervalMinutes: number;
+  /** Consecutive buckets from the first to the last request; quiet buckets are included with zero counts. */
+  buckets: TimeBucket[];
+}
+
 export interface Summary {
   lines: number;
   parsed: number;
@@ -30,6 +45,8 @@ export interface Summary {
   topUserAgents: Ranked[];
   /** Endpoints with timing data, slowest p95 first. Empty if the log has no durations. */
   slowest: EndpointLatency[];
+  /** Requests over time; null when nothing was counted. */
+  timeline: Timeline | null;
 }
 
 export interface SummaryOptions {
@@ -37,6 +54,39 @@ export interface SummaryOptions {
   top?: number;
   /** Endpoints with fewer timed requests are left out of `slowest`. */
   minRequests?: number;
+  /**
+   * Timeline bucket width in minutes. When omitted, the smallest standard
+   * width that gives about 60 buckets or fewer is chosen (alignment to the
+   * bucket grid can add one). A width that would produce more than
+   * MAX_BUCKETS buckets is widened automatically.
+   */
+  intervalMinutes?: number;
+}
+
+/** Bucket widths, in minutes, considered when choosing one automatically. */
+export const STANDARD_INTERVALS = [1, 5, 15, 30, 60, 180, 360, 720, 1440, 10080];
+export const MAX_BUCKETS = 10_000;
+
+/** Smallest standard interval that covers `spanMinutes` in at most `maxBuckets` buckets. */
+export function chooseInterval(spanMinutes: number, maxBuckets = 60): number {
+  for (const interval of STANDARD_INTERVALS) {
+    if (Math.ceil(spanMinutes / interval) <= maxBuckets) return interval;
+  }
+  return STANDARD_INTERVALS[STANDARD_INTERVALS.length - 1]!;
+}
+
+/** Parses an interval such as `1m`, `15m`, `2h` or `1d` into minutes, or returns null. */
+export function parseInterval(spec: string): number | null {
+  const m = /^(\d+)([mhd])$/.exec(spec.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (n < 1) return null;
+  return n * ({ m: 1, h: 60, d: 1440 } as const)[m[2] as "m" | "h" | "d"];
+}
+
+interface MinuteCount {
+  requests: number;
+  errors: number;
 }
 
 /**
@@ -80,6 +130,8 @@ export class Analyzer {
   private readonly paths = new Map<string, number>();
   private readonly ips = new Map<string, number>();
   private readonly agents = new Map<string, number>();
+  /** Requests per minute since the epoch; coarser buckets are derived at summary time. */
+  private readonly minutes = new Map<number, MinuteCount>();
   private readonly endpoints = new Map<string, EndpointAcc>();
 
   add(entry: LogEntry): void {
@@ -94,6 +146,15 @@ export class Analyzer {
     bump(this.paths, entry.path);
     bump(this.ips, entry.ip);
     bump(this.agents, entry.userAgent ?? "-");
+
+    const minute = Math.floor(entry.time.getTime() / 60_000);
+    let slot = this.minutes.get(minute);
+    if (!slot) {
+      slot = { requests: 0, errors: 0 };
+      this.minutes.set(minute, slot);
+    }
+    slot.requests++;
+    if (entry.status >= 500) slot.errors++;
 
     if (entry.durationMs !== null) {
       const key = `${entry.method} ${entry.path}`;
@@ -149,6 +210,44 @@ export class Analyzer {
       topIps: rank(this.ips, top),
       topUserAgents: rank(this.agents, top),
       slowest: slowest.slice(0, top),
+      timeline: this.timeline(options.intervalMinutes),
     };
+  }
+
+  private timeline(requested: number | undefined): Timeline | null {
+    if (this.minutes.size === 0) return null;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const m of this.minutes.keys()) {
+      if (m < lo) lo = m;
+      if (hi < m) hi = m;
+    }
+    const span = hi - lo + 1;
+
+    let interval = requested ?? chooseInterval(span);
+    const bucketCount = () => Math.floor(hi / interval) - Math.floor(lo / interval) + 1;
+    if (bucketCount() > MAX_BUCKETS) interval = Math.max(interval, chooseInterval(span, MAX_BUCKETS));
+
+    const first = Math.floor(lo / interval) * interval;
+    const counts = new Map<number, MinuteCount>();
+    for (const [minute, c] of this.minutes) {
+      const b = Math.floor(minute / interval) * interval;
+      const acc = counts.get(b) ?? { requests: 0, errors: 0 };
+      acc.requests += c.requests;
+      acc.errors += c.errors;
+      counts.set(b, acc);
+    }
+
+    const buckets: TimeBucket[] = [];
+    for (let i = 0, n = bucketCount(); i < n; i++) {
+      const b = first + i * interval;
+      const c = counts.get(b);
+      buckets.push({
+        start: new Date(b * 60_000).toISOString(),
+        requests: c?.requests ?? 0,
+        errors: c?.errors ?? 0,
+      });
+    }
+    return { intervalMinutes: interval, buckets };
   }
 }

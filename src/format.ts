@@ -1,4 +1,4 @@
-import type { Ranked, Summary } from "./stats.js";
+import type { Ranked, Summary, Timeline } from "./stats.js";
 
 const UNITS = ["kB", "MB", "GB", "TB", "PB"];
 
@@ -56,6 +56,33 @@ function rankedSection(title: string, label: string, rows: Ranked[], total: numb
   ];
 }
 
+/** "60" -> "1h", "1440" -> "1d", "90" -> "90m". */
+export function formatInterval(minutes: number): string {
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
+
+const BAR_WIDTH = 40;
+
+/** Renders the timeline as a horizontal bar chart, one row per bucket. */
+export function renderTimeline(t: Timeline): string[] {
+  const peak = t.buckets.reduce((best, b) => (b.requests > best.requests ? b : best), t.buckets[0]!);
+  const label = (iso: string) => iso.slice(0, 16).replace("T", " ");
+  const out = [
+    "",
+    `Traffic (${formatInterval(t.intervalMinutes)} buckets, UTC; peak ${int(peak.requests)} at ${label(peak.start)})`,
+  ];
+  const countWidth = int(peak.requests).length;
+  for (const b of t.buckets) {
+    const len = peak.requests === 0 ? 0 : Math.round((b.requests / peak.requests) * BAR_WIDTH);
+    const bar = "#".repeat(b.requests > 0 ? Math.max(1, len) : 0).padEnd(BAR_WIDTH);
+    const errors = b.errors > 0 ? `  (${int(b.errors)} 5xx)` : "";
+    out.push(`  ${label(b.start)}  ${bar}  ${int(b.requests).padStart(countWidth)}${errors}`);
+  }
+  return out;
+}
+
 /** Renders a summary as a plain-text report for the terminal. */
 export function renderText(s: Summary): string {
   const out: string[] = [];
@@ -76,6 +103,8 @@ export function renderText(s: Summary): string {
       [false, true, true],
     ),
   );
+
+  if (s.timeline && s.timeline.buckets.length > 1) out.push(...renderTimeline(s.timeline));
 
   out.push(...rankedSection("Status codes", "code", s.statusCodes, s.parsed));
   out.push(...rankedSection("Top paths", "path", s.topPaths, s.parsed));

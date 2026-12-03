@@ -13,7 +13,7 @@ import {
 } from "./analyze.js";
 import { renderText } from "./format.js";
 import { templatePath } from "./paths.js";
-import { Analyzer } from "./stats.js";
+import { Analyzer, parseInterval } from "./stats.js";
 
 export const USAGE = `Usage: logscope [options] [file ...]
 
@@ -30,6 +30,8 @@ Options:
   -x, --exclude <regex>   skip requests whose path matches (repeatable),
                           e.g. -x '^/healthz$' -x '^/static/'
   -g, --group-ids         group paths by route: /orders/42 -> /orders/:id
+  -i, --interval <span>   traffic timeline bucket size: 1m, 15m, 1h, 1d...
+                          (default: chosen to fit about 60 rows)
       --json             print the summary as JSON
   -h, --help              show this help
   -v, --version           show the version
@@ -78,6 +80,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         "min-requests": { type: "string" },
         exclude: { type: "string", short: "x", multiple: true },
         "group-ids": { type: "boolean", short: "g" },
+        interval: { type: "string", short: "i" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
@@ -100,10 +103,18 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
   let top: number;
   let minRequests: number;
+  let intervalMinutes: number | undefined;
   let filter: EntryFilter | undefined;
   try {
     top = positiveInt("top", values.top, 10);
     minRequests = positiveInt("min-requests", values["min-requests"], 1);
+    if (values.interval !== undefined) {
+      const parsedInterval = parseInterval(values.interval);
+      if (parsedInterval === null) {
+        throw new UsageError(`--interval must look like 5m, 1h or 1d, got "${values.interval}"`);
+      }
+      intervalMinutes = parsedInterval;
+    }
     const filters: EntryFilter[] = [];
     if (values.status !== undefined) {
       try {
@@ -148,7 +159,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     }
   }
 
-  const summary = analyzer.summary({ top, minRequests });
+  const summary = analyzer.summary({ top, minRequests, intervalMinutes });
   io.stdout(values.json ? JSON.stringify(summary, null, 2) + "\n" : renderText(summary));
   return 0;
 }

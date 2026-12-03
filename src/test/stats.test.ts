@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LogEntry } from "../parser.js";
-import { Analyzer, percentile, rank } from "../stats.js";
+import { Analyzer, MAX_BUCKETS, chooseInterval, parseInterval, percentile, rank } from "../stats.js";
 
 function entry(overrides: Partial<LogEntry> = {}): LogEntry {
   return {
@@ -105,10 +105,67 @@ test("counts user agents, using - when missing", () => {
   ]);
 });
 
+test("parseInterval accepts m/h/d and rejects everything else", () => {
+  assert.equal(parseInterval("1m"), 1);
+  assert.equal(parseInterval("15m"), 15);
+  assert.equal(parseInterval("2h"), 120);
+  assert.equal(parseInterval("1d"), 1440);
+  for (const bad of ["0m", "5", "1w", "1.5h", "-1m", "", "m"]) assert.equal(parseInterval(bad), null, bad);
+});
+
+test("chooseInterval picks the smallest standard width that fits", () => {
+  assert.equal(chooseInterval(7), 1);
+  assert.equal(chooseInterval(60), 1);
+  assert.equal(chooseInterval(61), 5);
+  assert.equal(chooseInterval(24 * 60), 30);
+  assert.equal(chooseInterval(365 * 24 * 60), 10080);
+});
+
+test("timeline fills quiet buckets and counts 5xx per bucket", () => {
+  const a = new Analyzer();
+  const at = (iso: string, status = 200) => a.add(entry({ time: new Date(iso), status }));
+  at("2026-01-01T10:00:10Z");
+  at("2026-01-01T10:00:50Z", 503);
+  at("2026-01-01T10:03:00Z");
+
+  const t = a.summary().timeline;
+  assert.ok(t);
+  assert.equal(t.intervalMinutes, 1);
+  assert.deepEqual(t.buckets, [
+    { start: "2026-01-01T10:00:00.000Z", requests: 2, errors: 1 },
+    { start: "2026-01-01T10:01:00.000Z", requests: 0, errors: 0 },
+    { start: "2026-01-01T10:02:00.000Z", requests: 0, errors: 0 },
+    { start: "2026-01-01T10:03:00.000Z", requests: 1, errors: 0 },
+  ]);
+});
+
+test("timeline honours an explicit interval and aligns buckets to it", () => {
+  const a = new Analyzer();
+  a.add(entry({ time: new Date("2026-01-01T10:07:00Z") }));
+  a.add(entry({ time: new Date("2026-01-01T10:58:00Z") }));
+  a.add(entry({ time: new Date("2026-01-01T11:01:00Z") }));
+  const t = a.summary({ intervalMinutes: 60 }).timeline!;
+  assert.deepEqual(
+    t.buckets.map((b) => [b.start, b.requests]),
+    [["2026-01-01T10:00:00.000Z", 2], ["2026-01-01T11:00:00.000Z", 1]],
+  );
+});
+
+test("timeline widens an interval that would create too many buckets", () => {
+  const a = new Analyzer();
+  a.add(entry({ time: new Date("2020-01-01T00:00:00Z") }));
+  a.add(entry({ time: new Date("2026-01-01T00:00:00Z") }));
+  const t = a.summary({ intervalMinutes: 1 }).timeline!;
+  assert.ok(t.intervalMinutes > 1);
+  assert.ok(t.buckets.length <= MAX_BUCKETS + 1);
+  assert.equal(t.buckets.reduce((n, b) => n + b.requests, 0), 2);
+});
+
 test("an empty analyzer produces an empty summary", () => {
   const s = new Analyzer().summary();
   assert.equal(s.lines, 0);
   assert.equal(s.firstSeen, null);
   assert.deepEqual(s.topPaths, []);
   assert.deepEqual(s.slowest, []);
+  assert.equal(s.timeline, null);
 });
