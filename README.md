@@ -127,11 +127,13 @@ Slowest endpoints (by p95)
 | `--max-p95-increase <pct>` | With `--baseline`: exit with code 3 if overall p95 grew by more than this, e.g. `20%` |
 | `-f, --format <fmt>` | `text` (default), `json` or `markdown` (`md`) |
 | `--json` | Shorthand for `--format json` |
+| `-o, --output <file>` | Write the report to a file instead of standard output (`-` means stdout) |
 | `-h, --help` / `-v, --version` | Help and version |
 
-Exit codes: `0` success, `1` a file could not be read (missing, unreadable, corrupt gzip),
-`2` invalid arguments, `3` a `--max-*` or `--min-apdex` threshold was not met. With `3`, the report is still
-printed to stdout and each failed limit is explained on stderr.
+Exit codes: `0` success, `1` a file could not be read (missing, unreadable, corrupt gzip)
+or the `--output` file could not be written, `2` invalid arguments, `3` a `--max-*` or
+`--min-apdex` threshold was not met. With `3`, the report is still printed and each failed
+limit is explained on stderr.
 
 ## Log format
 
@@ -197,6 +199,13 @@ log lines, are counted as malformed.
 - "Top referring sites" groups referrers by host, dropping a leading `www.`; values that are
   not absolute URLs are left out of it. "Top clients by bytes received" ranks clients by the
   response bytes sent to them, which helps spot scrapers and heavy downloaders.
+- When the log covers at least 24 hours, the report adds a "Traffic by hour of day" profile:
+  requests per UTC hour, summed over every day, to show daily peaks. Shorter logs leave it out,
+  and JSON reports `hourOfDay: null`.
+- The "Protocols" table counts HTTP versions (`HTTP/1.1`, `HTTP/2.0`...). JSON logs without a
+  protocol field are counted as `-`.
+- With `--output`, warnings and threshold failures still go to stderr, and the report is
+  written even when the exit code is `3`.
 - `--group-ips` treats IPv4-mapped IPv6 addresses (`::ffff:192.0.2.1`) as IPv4 and leaves
   values that are not IP addresses unchanged.
 - Bot detection is a user-agent heuristic: it catches clients that identify themselves
